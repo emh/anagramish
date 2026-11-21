@@ -1,6 +1,7 @@
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {difficultyFromSolutions} from '../../../puzzle-difficulty.mjs';
 import {setup} from '../scripts/local.mjs';
 let app,cookie,id;
 before(async()=>{app=await setup();const r=await app.game.dispatchFetch('https://game.test/api/config');cookie=r.headers.get('set-cookie').split(';')[0];assert.ok((await r.json()).pairCount>100000);});
@@ -8,13 +9,19 @@ after(async()=>{await app?.dispose()});
 async function request(path,body,c=cookie){return app.game.dispatchFetch('https://game.test'+path,{method:body?'POST':'GET',headers:{cookie:c,'Content-Type':'application/json',origin:'https://game.test'},body:body?JSON.stringify(body):undefined})}
 test('daily selection matches the shipped date algorithm, including historic dates',async()=>{
  const pairs=(await readFile('data/pairs.txt','utf8')).split('\n');
- for(const date of ['2026-03-02','2026-09-01','2026-10-06']){const s=new Date(date).valueOf()/1000,r=s*(Math.PI-3)-Math.floor(s*(Math.PI-3)),i=Math.floor(pairs.length*r);const response=await request('/api/puzzle?date='+date);assert.equal(response.status,200);assert.deepEqual(await response.json(),{pair:pairs[i].split(',').slice(0,2),puzzleNumber:i});}
+ for(const [date,solutionCount,difficulty] of [['2026-03-02',2236,3],['2026-09-01',22167,2],['2026-10-06',5135,3]]) {
+  const s=new Date(date).valueOf()/1000,r=s*(Math.PI-3)-Math.floor(s*(Math.PI-3)),i=Math.floor(pairs.length*r);
+  const response=await request('/api/puzzle?date='+date);
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{pair:pairs[i].split(',').slice(0,2),puzzleNumber:i,solutionCount,difficulty});
+ }
 });
 test('raw dictionary and pair lists are not downloadable',async()=>{for(const p of ['/dictionary.txt','/pairs.txt','/data/pairs.txt','/server/index.js'])assert.equal((await request(p)).status,404)});
 test('game start is idempotent and isolated to its browser',async()=>{
  id=crypto.randomUUID();const data={id,mode:'practice',hard:false,savedPair:['caulk','horse'],attribution:{source:'newsletter',campaign:'launch',referrer:'https://example.org/private?secret=1'}};
- const r=await request('/api/start',data);assert.equal(r.status,200);assert.deepEqual((await r.json()).pair,['caulk','horse']);
- assert.equal((await request('/api/start',data)).status,200);
+ const expected={id,pair:['caulk','horse'],puzzleNumber:null,solutionCount:53770,difficulty:1};
+ const r=await request('/api/start',data);assert.equal(r.status,200);assert.deepEqual(await r.json(),expected);
+ assert.deepEqual(await (await request('/api/start',data)).json(),expected);
  assert.equal((await request('/api/start',data,'anagramish_player='+crypto.randomUUID())).status,403);
  assert.equal((await app.gameDb.prepare('SELECT COUNT(*) n FROM sessions').first()).n,1);
 });
@@ -87,4 +94,26 @@ test('organic finishers join their completed game to its original acquisition so
   await new Promise(r=>setTimeout(r,100));
  }
  assert.deepEqual(organic,{visitors:1,players:1,finishers:1});
+});
+test('daily and random practice starts keep their difficulty when resumed',async()=>{
+ const date='2026-03-02';
+ const daily=await (await request('/api/puzzle?date='+date)).json();
+ for(const mode of ['daily','practice']) {
+  const data={id:crypto.randomUUID(),mode,date,hard:true};
+  const first=await (await request('/api/start',data)).json();
+  if(mode==='daily') assert.deepEqual(first,{id:data.id,...daily});
+  else {
+   assert.equal(first.puzzleNumber,null);
+   assert.ok(Number.isInteger(first.solutionCount) && first.solutionCount > 0);
+   assert.equal(first.difficulty,difficultyFromSolutions(first.solutionCount));
+  }
+  assert.deepEqual(await (await request('/api/start',data)).json(),first);
+ }
+});
+test('a resumed session rates its saved words even if its catalog number differs',async()=>{
+ const data={id:crypto.randomUUID(),mode:'daily',date:'2026-03-02',hard:false};
+ const started=await (await request('/api/start',data)).json();
+ const pair=['caulk','horse'];
+ await app.gameDb.prepare('UPDATE sessions SET pair=? WHERE id=?').bind(JSON.stringify(pair),data.id).run();
+ assert.deepEqual(await (await request('/api/start',data)).json(),{...started,pair,solutionCount:53770,difficulty:1});
 });

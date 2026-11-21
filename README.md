@@ -21,6 +21,14 @@ The browser walkthrough is `workers/game/tests/browser.cjs`. Set `PLAYWRIGHT_MOD
 
 After schema edits, run `npm run db:generate` in the affected Worker and inspect the SQL. Never rewrite an applied migration. Builds emit ignored `dist/` output. Sites deployment archives contain `.openai/hosting.json`, `dist/`, and `drizzle/`, built from the pushed source.
 
+## Puzzle difficulty
+
+Each line of `workers/game/data/pairs.txt` contains `start,finish,original_count,full_dictionary_count`. The fourth field counts distinct five-move ladders through the full gameplay dictionary. Anagram spellings count as distinct intermediate words. All current pairs have disjoint endpoint letters, so five moves is the shortest solution and every five-move solution also works in hard mode.
+
+The game and saved results read the stored count and apply the cutoffs in `puzzle-difficulty.mjs`. Up to 100 solutions earns five stars, up to 1,000 earns four, up to 10,000 earns three, up to 50,000 earns two, and more than 50,000 earns one. Each upper bound is inclusive.
+
+Run `npm run experiment:difficulty --prefix workers/game` to export the catalog counts, stars, and one-hop neighbour counts to `experiments/puzzle-difficulty.csv`. After changing the dictionary or adding puzzle pairs, run `npm run experiment:difficulty --prefix workers/game -- --refresh-counts` to update the fourth column. This maintenance command groups anagrams and sums paths one move at a time. Changing a star cutoff takes effect from the stored counts alone.
+
 ## Production deployment
 
 See [`docs/production.md`](docs/production.md) for the exact one-time Cloudflare and GitHub settings. `.github/workflows/production.yml` deploys analytics, then the API, then the frontend on pushes to `main`. Production remains on GitHub Pages at `anagramish.com`, with `anagramish-api.emh.workers.dev` and `anagramish-analytics.emh.workers.dev`. No custom Worker domains are required.

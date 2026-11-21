@@ -1,15 +1,32 @@
 import dictionaryText from '../data/dictionary.txt';
 import pairsText from '../data/pairs.txt';
+import { difficultyFromSolutions } from '../../../puzzle-difficulty.mjs';
 import { compareWords } from '../../../utils.js';
 
 const dictionary = new Set(dictionaryText.split('\n'));
-// Preserve the original array length and ordering: both determine daily puzzles.
-const pairs = pairsText.split('\n');
-export const pairCount = pairs.length;
+// Index the start of each row without allocating a string for every puzzle.
+// The trailing empty row still counts toward the historical daily schedule.
+const offsets = [0];
+for (let end = pairsText.indexOf('\n'); end !== -1; end = pairsText.indexOf('\n', end + 1)) {
+ offsets.push(end + 1);
+}
+export const pairCount = offsets.length;
+const playablePairCount = pairsText.endsWith('\n') ? pairCount - 1 : pairCount;
+function puzzleAt(offset, puzzleNumber) {
+ if (offset < 0 || offset >= pairsText.length) throw new Error('This puzzle is unavailable.');
+ const end = pairsText.indexOf('\n', offset);
+ const [start, finish, , solutions] = pairsText.slice(offset, end === -1 ? undefined : end).split(',');
+ const solutionCount = Number(solutions);
+ return {pair: [start, finish], puzzleNumber, solutionCount, difficulty: difficultyFromSolutions(solutionCount)};
+}
+function savedOffset(pair) {
+ if (!Array.isArray(pair) || ![pair[0], pair[1]].every(w => typeof w === 'string' && /^[a-z]{5}$/.test(w))) return -1;
+ return pairsText.indexOf(`${pair[0]},${pair[1]},`);
+}
 export const calcIndex = (date) => {
  const s = new Date(date).valueOf() / 1000;
  const r = s * (Math.PI - 3) - Math.floor(s * (Math.PI - 3));
- return Math.floor(pairs.length * r);
+ return Math.floor(pairCount * r);
 };
 export function validDate(date) {
  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0,10) === date && date <= new Date(Date.now()+86400000).toISOString().slice(0,10);
@@ -17,15 +34,21 @@ export function validDate(date) {
 export function puzzle(date) {
  if (!validDate(date)) throw new Error('Choose a valid puzzle date.');
  const puzzleNumber = calcIndex(date);
- const pair = pairs[puzzleNumber]?.split(',').slice(0,2);
- if (pair?.length !== 2 || !pair.every(w=>/^[a-z]{5}$/.test(w))) throw new Error('This puzzle is unavailable.');
- return {pair,puzzleNumber};
+ return puzzleAt(offsets[puzzleNumber], puzzleNumber);
 }
-export function practicePair(saved) {
- if (Array.isArray(saved)) { const pair=saved.slice(0,2); if(pair.length===2&&pair.every(w=>/^[a-z]{5}$/.test(w))&&pairs.some(row=>row.startsWith(pair.join(',')+',')))return pair; }
- let pair;
- do { pair=pairs[crypto.getRandomValues(new Uint32Array(1))[0] % pairs.length].split(',').slice(0,2); } while(pair.length!==2 || !pair.every(w=>/^[a-z]{5}$/.test(w)));
- return pair;
+export function practicePuzzle(saved) {
+ const offset = savedOffset(saved);
+ if (offset >= 0) return puzzleAt(offset, null);
+ const index = crypto.getRandomValues(new Uint32Array(1))[0] % playablePairCount;
+ return puzzleAt(offsets[index], null);
+}
+export function savedPuzzle(pair, puzzleNumber) {
+ const numberedOffset = offsets[puzzleNumber];
+ if (numberedOffset !== undefined && pairsText.startsWith(`${pair[0]},${pair[1]},`, numberedOffset)) {
+  return puzzleAt(numberedOffset, puzzleNumber);
+ }
+ const offset = savedOffset(pair);
+ return offset < 0 ? {pair, puzzleNumber, solutionCount: null, difficulty: null} : puzzleAt(offset, puzzleNumber);
 }
 export function checkStep(word, previous, pair, hard, row) {
  if (!/^[a-z]{5}$/.test(word) || !dictionary.has(word)) return `${word} is not in our dictionary`;

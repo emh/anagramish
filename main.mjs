@@ -9,6 +9,7 @@ import { placeLetter, eraseLetter, rowComplete } from './puzzle-input.mjs';
 import { animate, press, fly, clearFlights, rowFeedback } from './tile-motion.mjs';
 import { setupTileDrag } from './tile-drag.mjs';
 import { getTileKind, getStyleRating } from './style-score.mjs';
+import { difficultyFromSolutions } from './puzzle-difficulty.mjs';
 
 // The initial HTML is also the welcome screen, so rules are readable without JS.
 const welcomeTemplate = document.createElement('template');
@@ -33,6 +34,7 @@ const saveHardModeSetting = (hardMode) => localStorage.setItem(HARD_MODE_STORAGE
 
 const state = {
     puzzleNumber: 1,
+    solutionCount: null,
     pair: [[], []],
     hardMode: loadHardModeSetting(),
     isPractice: false,
@@ -98,12 +100,23 @@ const formatGameTime = () => `${formatElapsedTime(state.numSeconds)}${state.hard
 const formatShareDate = (dateKey) => dateKey.replace(/-/g, '.');
 const getShareSquare = (char) => ({start: '🟦', end: '🟧', misc: '⬜', normal: '⬜'})[getTileKind(state.pair, char)];
 
+const formatDifficultyRating = rating => '⭐'.repeat(rating ?? 0);
+
+const renderDifficultyRating = ({showWhiteStars = false} = {}) => {
+    const rating = difficultyFromSolutions(state.solutionCount);
+    if (!rating) return null;
+    const stars = set('span#difficulty-rating', {role: 'img', ariaLabel: `${rating} out of 5 for difficulty`}, formatDifficultyRating(rating));
+    if (showWhiteStars && rating < 5) stars.append(set('span.white-stars', {}, '⭐'.repeat(5 - rating)));
+    return stars;
+};
+
 const getShareText = () => [
     `Anagramish ${formatShareDate(state.dailyKey ?? key())}`,
     `#${state.puzzleNumber} in ${formatGameTime()}`,
     ...state.board.slice(1, -1).map((row) => row.map(getShareSquare).join('')),
+    formatDifficultyRating(difficultyFromSolutions(state.solutionCount)),
     '💅'.repeat(getStyleRating(state.board, state.pair))
-].join('\n');
+].filter(Boolean).join('\n');
 
 const copyShareText = async () => {
     try {
@@ -171,6 +184,9 @@ export const putHistory = (history) => localStorage.setItem('history', JSON.stri
 
 const isFilledWord = (word) => /^[a-z]{5}$/.test(word);
 const toWord = (word) => Array.isArray(word) ? word.join('') : typeof word === 'string' ? word : '';
+// Early saves included catalog metadata after the two words.
+const samePair = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length >= 2 && b.length >= 2
+    && toWord(a[0]) === toWord(b[0]) && toWord(a[1]) === toWord(b[1]);
 
 // v2 games store only the words between start and end; v1 games stored the whole board
 const getPastBoard = (game) => {
@@ -198,6 +214,8 @@ const upgradeVersion1Game = (date, game) => {
         version: GAME_VERSION,
         pair: getPastPair(game, board),
         puzzleNumber: getSavedPuzzleNumber(date, game),
+        solutionCount: game.solutionCount,
+        difficulty: game.difficulty,
         state: game.finished ? STATES.FINISHED : STATES.PLAYING,
         numSeconds: Number.isFinite(game.numSeconds) ? game.numSeconds : 0,
         words: board.slice(1, -1).map((row) => row.join('')),
@@ -231,6 +249,7 @@ const newGame = (data) => ({
 
 const hydrateGameState = (game, isPractice) => {
     state.puzzleNumber = game.puzzleNumber ?? (isPractice ? state.puzzleNumber : 1);
+    state.solutionCount = game.solutionCount;
     state.pair = game.pair;
     state.board = resetBoard(state.pair);
     const maxLoadedWords = state.hardMode ? 4 : Number.POSITIVE_INFINITY;
@@ -259,6 +278,25 @@ const hydrateGameState = (game, isPractice) => {
     render();
 };
 
+// Older completed daily games reopen from local history without starting a session.
+const loadSavedSolutionCount = async (game, date) => {
+    const puzzle = await api('/api/puzzle?date=' + encodeURIComponent(date)).catch(() => null);
+    if (!isFilledWord(puzzle?.pair?.[0]) || !isFilledWord(puzzle?.pair?.[1])) return;
+    if (samePair(game.pair, puzzle.pair)) {
+        if (!difficultyFromSolutions(puzzle.solutionCount)) return;
+        game.solutionCount = puzzle.solutionCount;
+    } else {
+        // This date points to a different pair. A repeat lookup could only rate that other puzzle.
+        game.solutionCount = null;
+    }
+    const history = getHistory();
+    if (samePair(history[date]?.pair, game.pair)) {
+        history[date].solutionCount = game.solutionCount;
+        delete history[date].difficulty;
+        putHistory(history);
+    }
+};
+
 const startGame = async (isPractice, dailyKey = key()) => {
     if (!isDataLoaded || startingGame || checkingGuess) return;
     startingGame = true;
@@ -269,13 +307,18 @@ const startGame = async (isPractice, dailyKey = key()) => {
     state.dailyKey = isPractice ? null : dailyKey;
     let game = loadGame();
     if (isPractice && game?.state === STATES.FINISHED) game = null;
-    if (game?.state === STATES.FINISHED) {
-        hydrateGameState(game,isPractice);
-        startingGame=false;
-        return;
-    }
-    renderMessage('Opening puzzle…');
     try {
+        if (game?.state === STATES.FINISHED) {
+            const unmatchedPair = game.solutionCount === null && game.difficulty == null;
+            if (!unmatchedPair && !difficultyFromSolutions(game.solutionCount)) {
+                renderMessage('Opening puzzle…');
+                await loadSavedSolutionCount(game, dailyKey);
+                get('#message').classList.remove('show');
+            }
+            hydrateGameState(game, isPractice);
+            return;
+        }
+        renderMessage('Opening puzzle…');
         const id = game?.apiId && game.apiHardMode === state.hardMode ? game.apiId : crypto.randomUUID();
         const input={id,mode:isPractice?'practice':'daily',date:state.dailyKey,hard:state.hardMode,savedPair:game?.pair,resumed:!!game,attribution:attribution()};
         let data;
@@ -286,6 +329,12 @@ const startGame = async (isPractice, dailyKey = key()) => {
         game = game ?? newGame(data);
         game.apiId = data.id;
         game.apiHardMode = state.hardMode;
+        if (difficultyFromSolutions(data.solutionCount)) {
+            game.solutionCount = data.solutionCount;
+        } else if (!samePair(game.pair, data.pair)) {
+            delete game.solutionCount;
+        }
+        delete game.difficulty;
         game.pair = data.pair;
         if(data.puzzleNumber !== null) game.puzzleNumber=data.puzzleNumber;
         saveGame(game);
@@ -330,6 +379,7 @@ const updateSavedGame = () => {
     game.version = GAME_VERSION;
     game.pair = state.pair;
     game.puzzleNumber = state.puzzleNumber;
+    game.solutionCount = state.solutionCount;
     game.numSeconds = state.numSeconds;
     game.state = state.state;
     game.words = [];
@@ -650,6 +700,10 @@ const renderFinish = (app) => {
     const styleRating = getStyleRating(state.board, state.pair);
     get('#style-rating').textContent = '💅'.repeat(styleRating);
     get('#style-rating').setAttribute('aria-label', `${styleRating} out of 5 for style`);
+    const difficultyRating = renderDifficultyRating();
+    if (difficultyRating) {
+        get('#finish-stats').append(set('dt', {}, 'Difficulty:'), set('dd', {}, difficultyRating));
+    }
     get('#puzzle-number').textContent = `#${state.puzzleNumber}`;
     syncResult(loadGame(),state.isPractice,state.dailyKey);
     get('#completion-feedback-heading').textContent=state.isPractice?'How was this practice puzzle?':state.dailyKey===key()?'How was today’s puzzle?':'How was this puzzle?';
@@ -1031,6 +1085,10 @@ const render = () => {
 
     const boardEl = renderBoard(state.board);
     const boardContainer = set('div.board-container', {}, boardEl);
+    const difficultyRating = renderDifficultyRating({showWhiteStars: true});
+    if (difficultyRating) {
+        boardContainer.prepend(set('p.board-difficulty', {}, difficultyRating));
+    }
 
     if (state.hardMode && state.position !== null && state.position.y > 1) {
         const deleteWordButton = set(
@@ -1043,7 +1101,7 @@ const render = () => {
 
     app.appendChild(boardContainer);
 
-    app.scrollTo(0, app.scrollHeight);
+    app.scrollTo(0, state.position?.y === 1 ? 0 : app.scrollHeight);
 };
 
 get('#back').addEventListener('click', () => {

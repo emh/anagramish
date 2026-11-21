@@ -291,6 +291,17 @@ button#past-play[hidden] { display: none; }
 }
 
 .board-container .board { margin: 0; }
+.board-difficulty {
+    text-align: center;
+    margin: 12px 0 0;
+    line-height: 1.25;
+}
+.board-difficulty + .board { padding-top: 10px; }
+#difficulty-rating { white-space: nowrap; }
+.white-stars {
+    display: inline-block;
+    filter: grayscale(1) brightness(1.45) drop-shadow(0 0 0.75px #626975);
+}
 
 .cell {
     --tile-shadow: inset 0 2px 3px #20382b07;

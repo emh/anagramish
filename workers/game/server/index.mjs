@@ -1,6 +1,6 @@
 import {saveFeedback} from './feedback.mjs';
 import {signPlayer,verifyPlayer} from './player-token.mjs';
-import {pairCount,puzzle,practicePair,checkLadder} from './game.mjs';
+import {pairCount,puzzle,practicePuzzle,savedPuzzle,checkLadder} from './game.mjs';
 import {TUTORIAL_EXPERIMENT,tutorialVariant} from '../../../tutorial-experiment.mjs';
 
 const uuid = v => typeof v==='string' && /^[a-f0-9-]{36}$/.test(v);
@@ -90,9 +90,9 @@ async function api(request,env,ctx) {
    if(existing.mode!==input.mode||existing.hard!==Number(input.hard)||existing.date!==(input.mode==='daily'?input.date:null))return reply({error:'Game settings changed. Start again.'},409);
    await enqueue(env.DB,event(env,player,'game_play',`play:${existing.id}:${new Date().toISOString().slice(0,10)}`,{mode:existing.mode,puzzleDate:existing.date,hard:existing.hard,...attribution(request,input.attribution)})).run();
    ctx.waitUntil(flush(env).catch(error=>console.error('Analytics delivery deferred',error.message)));
-   return reply({id:existing.id,pair:JSON.parse(existing.pair),puzzleNumber:existing.puzzle_number});
+   return reply({id:existing.id,...savedPuzzle(JSON.parse(existing.pair),existing.puzzle_number)});
   }
-  const p=input.mode==='daily'?puzzle(input.date):{pair:practicePair(input.savedPair),puzzleNumber:null};
+  const p=input.mode==='daily'?puzzle(input.date):practicePuzzle(input.savedPair);
   const resumed=!!input.resumed;
   const e=event(env,player,'game_start',`start:${input.id}`,{mode:input.mode,puzzleDate:input.mode==='daily'?input.date:null,hard:Number(input.hard),resumed:Number(resumed),...attribution(request,input.attribution)});
   await env.DB.batch([
