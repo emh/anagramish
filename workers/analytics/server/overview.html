@@ -39,16 +39,17 @@
     <div id="history-results" hidden>
       <div class="history-legends">
         <ul aria-label="Stack segments, from bottom to top">
-          <li><i data-metric="visitors"></i>Visitors</li>
-          <li><i data-metric="starts"></i>Games started</li>
-          <li><i data-metric="finishes"></i>Games finished</li>
+          <li><button type="button" data-series="visitors" aria-pressed="true" aria-controls="history-chart"><i data-metric="visitors"></i>Visitors</button></li>
+          <li><button type="button" data-series="starts" aria-pressed="true" aria-controls="history-chart"><i data-metric="starts"></i>Games started</button></li>
+          <li><button type="button" data-series="finishes" aria-pressed="true" aria-controls="history-chart"><i data-metric="finishes"></i>Games finished</button></li>
         </ul>
         <ul aria-label="Bars in each pair">
-          <li><i class="game-key"></i>Anagramish (left)</li>
-          <li><i class="game-key patterned"></i>Shooting Blanks (right)</li>
+          <li><button type="button" data-series="anagramish" aria-pressed="true" aria-controls="history-chart"><i class="game-key"></i>Anagramish</button></li>
+          <li><button type="button" data-series="shootingblanks" aria-pressed="true" aria-controls="history-chart"><i class="game-key patterned"></i>Shooting Blanks</button></li>
         </ul>
       </div>
-      <div class="history-chart" id="history-chart" aria-hidden="true"></div>
+      <div class="history-chart" id="history-chart" role="group" aria-label="Daily counts by game"></div>
+      <p class="empty" id="history-empty" role="status" hidden>Select a game and a metric to show bars.</p>
       <details class="history-counts">
         <summary>View daily counts</summary>
         <div class="table-scroll">
@@ -58,6 +59,7 @@
           </table>
         </div>
       </details>
+      <div id="history-tooltip" class="history-tooltip" role="tooltip" hidden></div>
     </div>
   </section>
 </main>
@@ -138,10 +140,12 @@ const historyGames = [['anagramish', 'Anagramish'], ['shootingblanks', 'Shooting
 const historyMetrics = metrics.slice(0, 3);
 const historyDate = new Intl.DateTimeFormat(undefined, {timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric'});
 const shortDate = new Intl.DateTimeFormat(undefined, {timeZone: 'UTC', month: 'numeric', day: 'numeric'});
+const weekday = new Intl.DateTimeFormat(undefined, {timeZone: 'UTC', weekday: 'short'});
 const historyStatus = document.getElementById('history-status');
 const historyResults = document.getElementById('history-results');
 const historyRange = document.getElementById('history-range');
-let displayedThrough;
+const historyLegend = document.querySelector('.history-legends');
+let historyData;
 let loadingHistory = false;
 let historyTimer;
 
@@ -165,19 +169,101 @@ function chartElement(tag, className, text) {
     return el;
 }
 
-function renderHistory(data) {
+const barPopup = document.getElementById('history-tooltip');
+let popupBar;
+let popupCloseTimer;
+
+function closeBarPopup() {
+    clearTimeout(popupCloseTimer);
+    popupBar?.removeAttribute('aria-describedby');
+    popupBar = null;
+    barPopup.hidden = true;
+}
+
+function positionBarPopup() {
+    if (!popupBar) return;
+    const bar = popupBar.getBoundingClientRect();
+    const width = document.documentElement.clientWidth;
+    const height = document.documentElement.clientHeight;
+    if (!popupBar.isConnected || bar.bottom <= 0 || bar.top >= height) {
+        closeBarPopup();
+        return;
+    }
+    const box = barPopup.getBoundingClientRect();
+    const gap = 8;
+    const chart = historyResults.getBoundingClientRect();
+    const center = bar.left + bar.width / 2;
+    const inset = chart.width >= box.width ? chart.left : gap;
+    const limit = chart.width >= box.width ? chart.right : width - gap;
+    const left = Math.max(inset, Math.min(center - box.width / 2, limit - box.width));
+    const above = bar.top - box.height - gap;
+    const top = above >= gap ? above : Math.min(bar.bottom + gap, height - box.height - gap);
+    barPopup.dataset.placement = above >= gap ? 'above' : 'below';
+    barPopup.style.setProperty('--tip-x', Math.max(10, Math.min(center - left, box.width - 10)) + 'px');
+    barPopup.style.left = left + 'px';
+    barPopup.style.top = Math.max(gap, top) + 'px';
+}
+
+function leaveBarPopup(event) {
+    if (!popupBar || event.pointerType === 'touch' || document.activeElement === popupBar) return;
+    if (popupBar.contains(event.relatedTarget) || barPopup.contains(event.relatedTarget)) return;
+    // Leave enough time to move from the bar onto the popup across their gap.
+    clearTimeout(popupCloseTimer);
+    popupCloseTimer = setTimeout(closeBarPopup, 160);
+}
+
+function bindBarPopup(bar, row, gameLabel, visibleMetrics) {
+    const date = dateFormatter.format(new Date(row.day + 'T00:00:00Z')) + ' UTC';
+    bar.setAttribute('aria-label', gameLabel + ', ' + date);
+    function open() {
+        clearTimeout(popupCloseTimer);
+        if (popupBar === bar) return;
+        closeBarPopup();
+        popupBar = bar;
+        const values = document.createElement('dl');
+        for (const [key, label] of visibleMetrics) {
+            values.append(chartElement('dt', '', label), chartElement('dd', '', formatter.format(row[bar.dataset.game][key])));
+        }
+        barPopup.replaceChildren(chartElement('strong', '', gameLabel), chartElement('small', '', date), values);
+        barPopup.hidden = false;
+        bar.setAttribute('aria-describedby', barPopup.id);
+        positionBarPopup();
+    }
+    bar.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') open(); });
+    bar.addEventListener('pointerleave', leaveBarPopup);
+    bar.addEventListener('focus', open);
+    bar.addEventListener('blur', () => { if (popupBar === bar) closeBarPopup(); });
+    bar.addEventListener('click', open);
+}
+
+barPopup.addEventListener('pointerenter', () => clearTimeout(popupCloseTimer));
+barPopup.addEventListener('pointerleave', leaveBarPopup);
+document.addEventListener('pointerdown', event => {
+    if (popupBar && !popupBar.contains(event.target) && !barPopup.contains(event.target)) closeBarPopup();
+});
+document.addEventListener('keydown', event => { if (event.key === 'Escape') closeBarPopup(); });
+window.addEventListener('resize', positionBarPopup);
+window.addEventListener('scroll', positionBarPopup, {capture: true, passive: true});
+
+function renderHistoryChart() {
+    closeBarPopup();
     const chart = document.getElementById('history-chart');
-    const table = document.querySelector('#history-table tbody');
     chart.replaceChildren();
-    table.replaceChildren();
-    const totals = data.days.flatMap(row => historyGames.map(([game]) =>
-        historyMetrics.reduce((total, [key]) => total + row[game][key], 0)));
+    const enabled = new Set([...historyLegend.querySelectorAll('[aria-pressed="true"]')].map(button => button.dataset.series));
+    const games = historyGames.filter(([key]) => enabled.has(key));
+    const metrics = historyMetrics.filter(([key]) => enabled.has(key));
+    chart.hidden = !games.length || !metrics.length;
+    document.getElementById('history-empty').hidden = !chart.hidden;
+    if (chart.hidden) return;
+    const totals = historyData.days.flatMap(row => games.map(([game]) =>
+        metrics.reduce((total, [key]) => total + row[game][key], 0)));
     const peak = Math.max(2, ...totals);
     const unit = 10 ** Math.floor(Math.log10(peak / 2));
     const maximum = 2 * unit * Math.ceil(peak / (2 * unit));
-    data.days.forEach((row, index) => {
+    historyData.days.forEach((row, index) => {
         if (index === 0 || index === 7) {
             const scale = chartElement('div', 'history-scale' + (index === 7 ? ' repeat-scale' : ''));
+            scale.setAttribute('aria-hidden', 'true');
             for (const value of [maximum, maximum / 2, 0]) scale.append(chartElement('span', '', formatter.format(value)));
             chart.append(scale);
         }
@@ -185,40 +271,57 @@ function renderHistory(data) {
         const day = chartElement('div', 'history-day');
         day.dataset.day = row.day;
         const plot = chartElement('div', 'history-plot');
-        for (const [game, label] of historyGames) {
-            const bar = chartElement('div', 'history-bar');
+        for (const [game, label] of games) {
+            const bar = chartElement('button', 'history-bar');
+            bar.type = 'button';
             bar.dataset.game = game;
-            const tr = document.createElement('tr');
-            const dateHeader = chartElement('th', '', row.day);
-            dateHeader.scope = 'row';
-            tr.append(dateHeader, chartElement('td', 'text-cell', label));
-            const tooltip = [dateFormatter.format(date), label];
-            for (const [key, name] of historyMetrics) {
+            bar.classList.toggle('zero', metrics.every(([key]) => row[game][key] === 0));
+            for (const [key] of metrics) {
                 const count = row[game][key];
                 const segment = chartElement('span', '');
                 segment.dataset.metric = key;
                 segment.style.height = (count / maximum * 100) + '%';
                 bar.append(segment);
-                const number = formatter.format(count);
-                tr.append(chartElement('td', '', number));
-                tooltip.push(name + ' ' + number);
             }
-            bar.title = tooltip.join('\n');
+            bindBarPopup(bar, row, label, metrics);
             plot.append(bar);
-            table.append(tr);
         }
-        const dateLabel = chartElement('time', '', shortDate.format(date));
+        const dateLabel = document.createElement('time');
         dateLabel.dateTime = row.day;
+        dateLabel.append(chartElement('span', '', shortDate.format(date)), chartElement('span', 'history-weekday', weekday.format(date)));
         day.append(plot, dateLabel);
         chart.append(day);
     });
+}
+
+function renderHistory(data) {
+    historyData = data;
+    renderHistoryChart();
+    const table = document.querySelector('#history-table tbody');
+    table.replaceChildren();
+    for (const row of data.days) {
+        for (const [game, label] of historyGames) {
+            const tr = document.createElement('tr');
+            const dateHeader = chartElement('th', '', row.day);
+            dateHeader.scope = 'row';
+            tr.append(dateHeader, chartElement('td', 'text-cell', label));
+            for (const [key] of historyMetrics) tr.append(chartElement('td', '', formatter.format(row[game][key])));
+            table.append(tr);
+        }
+    }
     const first = new Date(data.days[0].day + 'T00:00:00Z');
     const last = new Date(data.through + 'T00:00:00Z');
     historyRange.textContent = historyDate.formatRange(first, last) + ' · UTC';
     historyStatus.textContent = '';
     historyResults.hidden = false;
-    displayedThrough = data.through;
 }
+
+historyLegend.addEventListener('click', event => {
+    const button = event.target.closest('button[data-series]');
+    if (!button || !historyData) return;
+    button.setAttribute('aria-pressed', button.getAttribute('aria-pressed') === 'false' ? 'true' : 'false');
+    renderHistoryChart();
+});
 
 async function loadHistory() {
     if (requestedToday !== new Date().toISOString().slice(0, 10)) load();
@@ -227,7 +330,8 @@ async function loadHistory() {
     const through = yesterdayUTC();
     loadingHistory = true;
     try {
-        if (displayedThrough === through) return;
+        if (historyData?.through === through) return;
+        closeBarPopup();
         historyResults.hidden = true;
         historyRange.textContent = '';
         historyStatus.className = 'status';
@@ -255,7 +359,7 @@ async function loadHistory() {
     } finally {
         loadingHistory = false;
         const nextMidnight = dayMs - Date.now() % dayMs;
-        const delay = displayedThrough === through ? nextMidnight : Math.min(60000, nextMidnight);
+        const delay = historyData?.through === through ? nextMidnight : Math.min(60000, nextMidnight);
         historyTimer = setTimeout(loadHistory, yesterdayUTC() === through ? delay : 0);
     }
 }

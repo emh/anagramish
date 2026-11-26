@@ -8,6 +8,8 @@ const origin = 'http://analytics.test/';
 const cacheKey = 'game-analytics:history:v1:production';
 const games = ['anagramish', 'shootingblanks'];
 const metrics = ['visitors', 'starts', 'finishes'];
+const siteNames = {anagramish: 'Anagramish', shootingblanks: 'Shooting Blanks'};
+const metricNames = {visitors: 'Visitors', starts: 'Games started', finishes: 'Games finished'};
 
 function history(through) {
     const end = Date.parse(through + 'T00:00:00Z');
@@ -25,6 +27,16 @@ async function verifyChart(page, expected) {
     assert.deepEqual(await groups.evaluateAll(days => days.map(day => day.dataset.day)), expected.days.map(d => d.day));
     assert.equal(await groups.locator('.history-bar').count(), 28);
     assert.equal(await groups.locator('.history-bar [data-metric]').count(), 84);
+    const labels = await groups.locator('time').evaluateAll(nodes => nodes.map(time => {
+        const date = time.firstElementChild, weekday = time.querySelector('.history-weekday');
+        if (!date || !weekday) throw new Error('Missing chart date or weekday');
+        return {day: time.dateTime, weekday: weekday.textContent,
+            below: weekday.getBoundingClientRect().top >= date.getBoundingClientRect().bottom - 1};
+    }));
+    const weekday = new Intl.DateTimeFormat('en-US', {timeZone: 'UTC', weekday: 'short'});
+    assert.deepEqual(labels, expected.days.map(({day}) => ({
+        day, weekday: weekday.format(new Date(day + 'T00:00:00Z')), below: true
+    })), 'weekdays appear under their UTC dates, including on a browser in Vancouver');
 
     const final = groups.last();
     const sites = await final.locator('.history-bar').evaluateAll(bars => bars.map(bar => ({
@@ -56,10 +68,89 @@ async function verifyChart(page, expected) {
     const rows = await page.locator('#history-table tbody tr').evaluateAll(nodes =>
         nodes.map(row => [...row.cells].map(cell => cell.textContent.trim())));
     const counts = expected.days.flatMap(day => games.map(game => [
-        day.day, game === 'anagramish' ? 'Anagramish' : 'Shooting Blanks',
+        day.day, siteNames[game],
         ...metrics.map(metric => String(day[game][metric]))
     ]));
     assert.deepEqual(rows, counts, 'every day and game has exact counts, including zero');
+}
+
+async function verifyPopup(page, day, game, keys = metrics) {
+    const popup = page.getByRole('tooltip');
+    await popup.waitFor();
+    const text = await popup.innerText();
+    assert.ok(text.includes(siteNames[game]));
+    const formattedDate = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
+    }).format(new Date(day.day + 'T00:00:00Z'));
+    assert.ok(text.includes(formattedDate));
+    assert.deepEqual(await popup.locator('dt').allTextContents(), keys.map(key => metricNames[key]));
+    assert.deepEqual(await popup.locator('dd').allTextContents(), keys.map(key => String(day[game][key])));
+    const box = await popup.boundingBox();
+    const {width, height} = page.viewportSize();
+    assert.ok(box.x >= -1 && box.y >= -1 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1,
+        'the popup stays inside the viewport');
+}
+
+async function verifyControls(page, data) {
+    const chart = page.locator('#history-chart'), popup = page.locator('#history-tooltip');
+    const legend = page.locator('.history-legends');
+    const toggle = name => legend.getByRole('button', {name, exact: true});
+    const last = data.days.at(-1);
+    const lastBar = chart.locator(`[data-day="${last.day}"] button.history-bar[data-game="shootingblanks"]`);
+    await lastBar.hover();
+    await verifyPopup(page, last, 'shootingblanks');
+    assert.equal(await lastBar.getAttribute('aria-describedby'), 'history-tooltip');
+    const otherBar = chart.locator('button.history-bar[data-game="anagramish"]').last();
+    await otherBar.hover();
+    await verifyPopup(page, last, 'anagramish');
+    await popup.hover();
+    await page.clock.runFor(250);
+    assert.equal(await popup.isVisible(), true, 'the popup stays open while the pointer is over it');
+    await legend.hover();
+    await popup.waitFor({state: 'hidden'});
+    await lastBar.hover();
+    await verifyPopup(page, last, 'shootingblanks');
+    await page.keyboard.press('Escape');
+    await popup.waitFor({state: 'hidden'});
+
+    // Keyboard focus can inspect a day even when its recorded counts are zero.
+    const zeroBar = chart.locator('button.history-bar[data-game="shootingblanks"]').first();
+    await zeroBar.focus();
+    await verifyPopup(page, data.days[0], 'shootingblanks');
+    await page.keyboard.press('Escape');
+    await popup.waitFor({state: 'hidden'});
+
+    for (const game of games) {
+        const button = toggle(siteNames[game]);
+        await button.click();
+        assert.equal(await button.getAttribute('aria-pressed'), 'false');
+        assert.equal(await chart.locator(`.history-bar[data-game="${game}"]:visible`).count(), 0);
+        assert.equal(await chart.locator('.history-bar:visible').count(), 14);
+        await button.press('Space');
+        assert.equal(await button.getAttribute('aria-pressed'), 'true');
+    }
+    const scaleMax = chart.locator('.history-scale').first().locator('span').first();
+    const originalMax = Number(await scaleMax.textContent());
+    for (const key of metrics) {
+        const button = toggle(metricNames[key]);
+        await button.click();
+        assert.equal(await button.getAttribute('aria-pressed'), 'false');
+        assert.equal(await chart.locator(`.history-bar [data-metric="${key}"]:visible`).count(), 0);
+        assert.ok(Number(await scaleMax.textContent()) < originalMax, 'scale uses visible counts');
+        await lastBar.hover();
+        await verifyPopup(page, last, 'shootingblanks', metrics.filter(metric => metric !== key));
+        await button.click();
+        assert.equal(await button.getAttribute('aria-pressed'), 'true');
+        assert.equal(Number(await scaleMax.textContent()), originalMax);
+    }
+    for (const names of [Object.values(siteNames), Object.values(metricNames)]) {
+        for (const name of names) await toggle(name).click();
+        await page.locator('#history-empty').waitFor();
+        assert.equal(await chart.isVisible(), false);
+        assert.equal(await page.locator('#history-table tbody tr:visible').count(), 28, 'complete table remains available');
+        for (const name of names) await toggle(name).click();
+        await chart.waitFor();
+    }
 }
 
 (async () => {
@@ -71,8 +162,9 @@ async function verifyChart(page, expected) {
     });
     const errors = [];
 
-    async function setup({disableStorage = false} = {}) {
-        const page = await browser.newPage({timezoneId: 'America/Vancouver', viewport: {width: 1280, height: 960}});
+    async function setup({disableStorage = false, touch = false} = {}) {
+        const page = await browser.newPage({locale: 'en-US', timezoneId: 'America/Vancouver', hasTouch: touch,
+            viewport: touch ? {width: 390, height: 844} : {width: 1280, height: 960}});
         page.on('pageerror', error => errors.push(error.message));
         await page.clock.install({time: new Date(start)});
         if (disableStorage) await page.addInitScript(() => {
@@ -112,6 +204,7 @@ async function verifyChart(page, expected) {
         await refresh(page);
         release();
         await verifyChart(page, api.data);
+        await verifyControls(page, api.data);
         assert.equal(api.historyReads, 1, 'refresh joins in-flight history fetch');
         const cached = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), cacheKey);
         assert.deepEqual(cached, api.data);
@@ -148,13 +241,17 @@ async function verifyChart(page, expected) {
         assert.equal(api.historyReads, 5, 'invalid storage, pending and failed requests allow retry');
         await page.close();
 
-        const volatile = await setup({disableStorage: true});
+        const volatile = await setup({disableStorage: true, touch: true});
         await volatile.page.goto(origin);
         await chartReady(volatile.page);
+        await volatile.page.locator('.history-bar[data-game="anagramish"]').last().tap();
+        await verifyPopup(volatile.page, volatile.api.data.days.at(-1), 'anagramish');
+        await volatile.page.locator('#history-title').tap();
+        await volatile.page.locator('#history-tooltip').waitFor({state: 'hidden'});
         await refresh(volatile.page);
         assert.equal(volatile.api.historyReads, 1, 'refresh reuses in-memory history when localStorage is unavailable');
         assert.deepEqual(errors, []);
-        console.log('Overview history passed: grouped stacks, exact daily values, mobile, once-per-UTC-day cache, retries, and unavailable storage.');
+        console.log('Overview history passed: interactive legends, mouse/keyboard/touch popups, UTC weekdays, daily counts, and cache behavior.');
     } finally {
         await browser.close();
     }
