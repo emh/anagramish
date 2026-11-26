@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-environment="__ANALYTICS_ENVIRONMENT__">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -30,6 +30,36 @@
     </section>
   </div>
   <p class="note">Game counts include daily and practice rounds. Visitors count distinct browsers. Summaries update about every five minutes.</p>
+  <section class="history" id="history" aria-labelledby="history-title">
+    <div class="section-head">
+      <h2 id="history-title">Last 14 complete days</h2>
+      <p class="history-range" id="history-range"></p>
+    </div>
+    <p class="status" id="history-status" role="status">Loading daily counts…</p>
+    <div id="history-results" hidden>
+      <div class="history-legends">
+        <ul aria-label="Stack segments, from bottom to top">
+          <li><i data-metric="visitors"></i>Visitors</li>
+          <li><i data-metric="starts"></i>Games started</li>
+          <li><i data-metric="finishes"></i>Games finished</li>
+        </ul>
+        <ul aria-label="Bars in each pair">
+          <li><i class="game-key"></i>Anagramish (left)</li>
+          <li><i class="game-key patterned"></i>Shooting Blanks (right)</li>
+        </ul>
+      </div>
+      <div class="history-chart" id="history-chart" aria-hidden="true"></div>
+      <details class="history-counts">
+        <summary>View daily counts</summary>
+        <div class="table-scroll">
+          <table id="history-table" aria-label="Activity by UTC date and game">
+            <thead><tr><th scope="col">Date (UTC)</th><th scope="col" class="text-cell">Game</th><th scope="col">Visitors</th><th scope="col">Games started</th><th scope="col">Games finished</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  </section>
 </main>
 <script>
 const status = document.getElementById('status');
@@ -45,6 +75,7 @@ const metrics = [
     ['feedback', 'Feedback responses']
 ];
 let pendingTimer;
+let requestedToday;
 
 function showSite(id, stats, pending) {
     const root = document.getElementById(id);
@@ -72,6 +103,8 @@ function showSite(id, stats, pending) {
 }
 
 async function load() {
+    requestedToday = new Date().toISOString().slice(0, 10);
+    const forDay = requestedToday;
     clearTimeout(pendingTimer);
     refresh.disabled = true;
     status.className = 'status';
@@ -80,6 +113,7 @@ async function load() {
         const response = await fetch('/api/overview', {cache: 'no-store'});
         if (!response.ok) throw new Error();
         const data = await response.json();
+        if (forDay !== requestedToday) return;
         const asOf = new Date(data.today + 'T00:00:00Z');
         document.getElementById('date').textContent = 'Today · ' + dateFormatter.format(asOf) + ' UTC';
         showSite('anagramish', data.anagramish, data.anagramish_pending);
@@ -87,17 +121,150 @@ async function load() {
         status.textContent = '';
         if (data.pending) pendingTimer = setTimeout(load, 15000);
     } catch {
+        if (forDay !== requestedToday) return;
         document.getElementById('date').textContent = 'Today · UTC';
         showSite('anagramish', null, false);
         showSite('shootingblanks', null, false);
         status.className = 'status error';
         status.textContent = 'Couldn’t load today’s activity. Use Refresh to try again.';
     } finally {
-        refresh.disabled = false;
+        if (forDay === requestedToday) refresh.disabled = false;
     }
 }
-refresh.addEventListener('click', load);
+const dayMs = 86400000;
+const historyEnvironment = document.documentElement.dataset.environment;
+const historyKey = 'game-analytics:history:v1:' + historyEnvironment;
+const historyGames = [['anagramish', 'Anagramish'], ['shootingblanks', 'Shooting Blanks']];
+const historyMetrics = metrics.slice(0, 3);
+const historyDate = new Intl.DateTimeFormat(undefined, {timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric'});
+const shortDate = new Intl.DateTimeFormat(undefined, {timeZone: 'UTC', month: 'numeric', day: 'numeric'});
+const historyStatus = document.getElementById('history-status');
+const historyResults = document.getElementById('history-results');
+const historyRange = document.getElementById('history-range');
+let displayedThrough;
+let loadingHistory = false;
+let historyTimer;
+
+function yesterdayUTC() {
+    return new Date(Date.now() - dayMs).toISOString().slice(0, 10);
+}
+
+function validHistory(data, through) {
+    if (!['preview', 'production'].includes(historyEnvironment) || data?.environment !== historyEnvironment ||
+        data.through !== through || !Array.isArray(data.days) || data.days.length !== 14) return false;
+    const first = Date.parse(through + 'T00:00:00Z') - 13 * dayMs;
+    return data.days.every((row, i) => row?.day === new Date(first + i * dayMs).toISOString().slice(0, 10) &&
+        historyGames.every(([game]) => historyMetrics.every(([key]) =>
+            Number.isSafeInteger(row[game]?.[key]) && row[game][key] >= 0)));
+}
+
+function chartElement(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+}
+
+function renderHistory(data) {
+    const chart = document.getElementById('history-chart');
+    const table = document.querySelector('#history-table tbody');
+    chart.replaceChildren();
+    table.replaceChildren();
+    const totals = data.days.flatMap(row => historyGames.map(([game]) =>
+        historyMetrics.reduce((total, [key]) => total + row[game][key], 0)));
+    const peak = Math.max(2, ...totals);
+    const unit = 10 ** Math.floor(Math.log10(peak / 2));
+    const maximum = 2 * unit * Math.ceil(peak / (2 * unit));
+    data.days.forEach((row, index) => {
+        if (index === 0 || index === 7) {
+            const scale = chartElement('div', 'history-scale' + (index === 7 ? ' repeat-scale' : ''));
+            for (const value of [maximum, maximum / 2, 0]) scale.append(chartElement('span', '', formatter.format(value)));
+            chart.append(scale);
+        }
+        const date = new Date(row.day + 'T00:00:00Z');
+        const day = chartElement('div', 'history-day');
+        day.dataset.day = row.day;
+        const plot = chartElement('div', 'history-plot');
+        for (const [game, label] of historyGames) {
+            const bar = chartElement('div', 'history-bar');
+            bar.dataset.game = game;
+            const tr = document.createElement('tr');
+            const dateHeader = chartElement('th', '', row.day);
+            dateHeader.scope = 'row';
+            tr.append(dateHeader, chartElement('td', 'text-cell', label));
+            const tooltip = [dateFormatter.format(date), label];
+            for (const [key, name] of historyMetrics) {
+                const count = row[game][key];
+                const segment = chartElement('span', '');
+                segment.dataset.metric = key;
+                segment.style.height = (count / maximum * 100) + '%';
+                bar.append(segment);
+                const number = formatter.format(count);
+                tr.append(chartElement('td', '', number));
+                tooltip.push(name + ' ' + number);
+            }
+            bar.title = tooltip.join('\n');
+            plot.append(bar);
+            table.append(tr);
+        }
+        const dateLabel = chartElement('time', '', shortDate.format(date));
+        dateLabel.dateTime = row.day;
+        day.append(plot, dateLabel);
+        chart.append(day);
+    });
+    const first = new Date(data.days[0].day + 'T00:00:00Z');
+    const last = new Date(data.through + 'T00:00:00Z');
+    historyRange.textContent = historyDate.formatRange(first, last) + ' · UTC';
+    historyStatus.textContent = '';
+    historyResults.hidden = false;
+    displayedThrough = data.through;
+}
+
+async function loadHistory() {
+    if (requestedToday !== new Date().toISOString().slice(0, 10)) load();
+    if (loadingHistory) return;
+    clearTimeout(historyTimer);
+    const through = yesterdayUTC();
+    loadingHistory = true;
+    try {
+        if (displayedThrough === through) return;
+        historyResults.hidden = true;
+        historyRange.textContent = '';
+        historyStatus.className = 'status';
+        historyStatus.textContent = 'Loading daily counts…';
+        let cached;
+        try { cached = JSON.parse(localStorage.getItem(historyKey)); } catch {}
+        if (validHistory(cached, through)) {
+            renderHistory(cached);
+            return;
+        }
+        const response = await fetch('/api/history', {cache: 'no-store'});
+        if (response.status === 202) {
+            historyStatus.textContent = 'Daily summaries are still updating. Checking again in a minute.';
+            return;
+        }
+        if (response.status !== 200) throw new Error();
+        const data = await response.json();
+        if (yesterdayUTC() !== through) return;
+        if (!validHistory(data, through)) throw new Error();
+        renderHistory(data);
+        try { localStorage.setItem(historyKey, JSON.stringify(data)); } catch {}
+    } catch {
+        historyStatus.className = 'status error';
+        historyStatus.textContent = 'Couldn’t load daily counts. Use Refresh to try again, or wait a minute.';
+    } finally {
+        loadingHistory = false;
+        const nextMidnight = dayMs - Date.now() % dayMs;
+        const delay = displayedThrough === through ? nextMidnight : Math.min(60000, nextMidnight);
+        historyTimer = setTimeout(loadHistory, yesterdayUTC() === through ? delay : 0);
+    }
+}
+
+refresh.addEventListener('click', () => { load(); loadHistory(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadHistory(); });
+window.addEventListener('pageshow', event => { if (event.persisted) loadHistory(); });
 load();
+loadHistory();
 </script>
 </body>
 </html>

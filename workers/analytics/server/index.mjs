@@ -6,6 +6,7 @@ import shootingPage from './shootingblanks.html';
 import stylesheet from './analytics.css';
 import {shootingOverview, shootingReport, shootingFeedback, refreshShootingSummaries} from './shooting-blanks.mjs';
 import {cachedReport,refreshSummaries} from './summary-cache.mjs';
+import {dailyHistory, overviewEnvironment} from './history.mjs';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const allowedKinds=new Set(['visit','game_start','game_play','game_complete','tutorial_start','tutorial_complete','tutorial_lesson_start','tutorial_lesson_complete','tutorial_exit']);
 const fields=['id','kind','player','occurredAt','day','environment','mode','puzzleDate','hard','seconds','mistakes','wordCount','resumed','source','medium','campaign','referrer','landing','country','region','device','experiment','variant'];
@@ -42,7 +43,7 @@ function asset(body, type = 'text/html') {
 async function overview(env) {
  const now=Date.now();
  const [anagram, shooting]=await Promise.allSettled([
-  cachedReport(env, env.AUTH_MODE==='sites'?'preview':'production', 28, now),
+  cachedReport(env, overviewEnvironment(env), 28, now),
   shootingOverview(env.SHOOTING_DB, now)
  ]);
  // A game can be temporarily unavailable without hiding the other game's figures.
@@ -88,12 +89,16 @@ export default {
   if(url.pathname==='/api/report'&&request.method==='GET')return await report(url,env);
   if(request.method==='GET') {
    const path=url.pathname.replace(/\/$/,'')||'/';
-   if(path==='/') return asset(overviewPage);
+   if(path==='/') return asset(overviewPage.replace('__ANALYTICS_ENVIRONMENT__',overviewEnvironment(env)));
    if(path==='/anagramish') return asset(env.AUTH_MODE==='access'
     ? dashboard.replace('<option value="production">','<option value="production" selected>') : dashboard);
    if(path==='/shootingblanks') return asset(shootingPage);
    if(path==='/assets/analytics.css') return asset(stylesheet,'text/css');
    if(path==='/api/overview') return await overview(env);
+   if(path==='/api/history') {
+    const data=await dailyHistory(env);
+    return json(data,data.pending?202:200);
+   }
    if(path==='/api/shootingblanks'||path==='/api/shootingblanks/feedback') {
     const days=Number(url.searchParams.get('days')??1);
     if(![1,7,28,90].includes(days)) return json({error:'Choose a report period of 1, 7, 28 or 90 days.'},400);

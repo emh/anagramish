@@ -8,6 +8,10 @@ The browser stores a signed anonymous player token on `anagramish.com` and sends
 
 Open [Game analytics](https://analytics.emh.workers.dev/) for today's distinct visitors, games started, games finished and feedback submissions. Both games use UTC event dates and include daily and practice rounds. The same browser can appear on both sites.
 
+The chart compares the last 14 complete UTC days. Each date has one stack per game with separate counts for visitors, starts and finishes. A game started before midnight and finished after midnight contributes to two different dates.
+
+On the first chart request each UTC day, the Worker builds a shared snapshot from both games’ stored summaries. Each browser saves the 14 days of aggregate counts in local storage. Refreshing the page in that browser uses the saved chart until UTC midnight. A different browser can fetch the same snapshot with a cache lookup. Today’s cards continue to refresh independently.
+
 [Anagramish](https://analytics.emh.workers.dev/anagramish) retains the existing report, filters, exports and feedback. The shared Worker uses the original `anagramish-analytics-production` database and ingestion secret. [Shooting Blanks](https://analytics.emh.workers.dev/shootingblanks) reads its own production D1 via the `SHOOTING_DB` binding. Its schema is deployed from the Shooting Blanks repository. Both games' reports, comments and JSON endpoints require the same owner login.
 
 ### Shooting Blanks summary cache

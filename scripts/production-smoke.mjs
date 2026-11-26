@@ -21,7 +21,7 @@ assert.equal(untrusted.status,403);
 for (const path of ['/dictionary.txt','/pairs.txt']) assert.equal((await request(path)).status,404);
 const feedback = await request('/api/feedback',{method:'POST',headers:{Authorization:`Bearer ${playerToken}`,'Content-Type':'application/json'},body:JSON.stringify({})});
 assert.equal(feedback.status,400,'Feedback rejects an empty submission without storing it');
-for(const path of ['/','/anagramish','/shootingblanks','/api/overview','/api/shootingblanks','/api/shootingblanks/feedback','/api/report?environment=production','/api/feedback?environment=production']) {
+for(const path of ['/','/anagramish','/shootingblanks','/api/overview','/api/history','/api/shootingblanks','/api/shootingblanks/feedback','/api/report?environment=production','/api/feedback?environment=production']) {
 const report = await fetch('https://analytics.emh.workers.dev'+path,{
     redirect:'manual',headers:{'oai-authenticated-user-email':process.env.ANALYTICS_ADMIN_EMAIL || 'forged@example.test'},signal:AbortSignal.timeout(15000)
 });
