@@ -4,7 +4,7 @@ import dashboard from './dashboard.html';
 import overviewPage from './overview.html';
 import shootingPage from './shootingblanks.html';
 import stylesheet from './analytics.css';
-import {shootingOverview, shootingReport, shootingFeedback} from './shooting-blanks.mjs';
+import {shootingOverview, shootingReport, shootingFeedback, refreshShootingSummaries} from './shooting-blanks.mjs';
 import {cachedReport,refreshSummaries} from './summary-cache.mjs';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const allowedKinds=new Set(['visit','game_start','game_play','game_complete','tutorial_start','tutorial_complete','tutorial_lesson_start','tutorial_lesson_complete','tutorial_exit']);
@@ -52,13 +52,17 @@ async function overview(env) {
  }
  if (anagram.status==='fulfilled') {
   const data=anagram.value.today_overview;
-  result.pending=!!anagram.value.pending;
+  result.anagramish_pending=!!anagram.value.pending;
+  result.pending=result.anagramish_pending;
   if (data) result.anagramish={
    visitors:data.visitors,starts:data.daily.starts+data.practice.starts,
    finishes:data.daily.completions+data.practice.completions,feedback:data.feedback_count
   };
  }
- if (shooting.status==='fulfilled') {
+ if (shooting.status==='fulfilled' && shooting.value.pending) {
+  result.shooting_pending=true;
+  result.pending=true;
+ } else if (shooting.status==='fulfilled') {
   const {visitors,starts,finishes,feedback}=shooting.value;
   result.shootingblanks={visitors,starts,finishes,feedback};
  }
@@ -68,6 +72,7 @@ async function overview(env) {
 export default {
  async scheduled(controller,env,ctx) {
   ctx.waitUntil((async()=>{for(const environment of ['production','preview'])await refreshSummaries(env,environment);})());
+  if(env.SHOOTING_DB) ctx.waitUntil(refreshShootingSummaries(env.SHOOTING_DB));
  },
  async fetch(request,env,ctx) {
  const url=new URL(request.url);
@@ -93,7 +98,10 @@ export default {
     const days=Number(url.searchParams.get('days')??1);
     if(![1,7,28,90].includes(days)) return json({error:'Choose a report period of 1, 7, 28 or 90 days.'},400);
     if(!env.SHOOTING_DB) return json({error:'Shooting Blanks data is unavailable.'},503);
-    if(path==='/api/shootingblanks') return json(await shootingReport(env.SHOOTING_DB,days));
+    if(path==='/api/shootingblanks') {
+     const data=await shootingReport(env.SHOOTING_DB,days);
+     return json(data,data.pending?202:200);
+    }
     const data=await shootingFeedback(env.SHOOTING_DB,days,Date.now(),url.searchParams.get('cursor'));
     return json(data,data.status??200);
    }

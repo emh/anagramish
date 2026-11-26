@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {shootingOverview, shootingReport, shootingFeedback} from '../../analytics/server/shooting-blanks.mjs';
 
@@ -20,16 +21,20 @@ function database(t) {
         CREATE TABLE attempts (game_id INTEGER, attempted_at TEXT);
         CREATE TABLE feedback (id TEXT PRIMARY KEY, game_id INTEGER, created_at TEXT, heard_before TEXT, comment TEXT);
     `);
+    sqlite.exec(readFileSync(new URL('./fixtures/shooting-cache-schema.sql', import.meta.url), 'utf8'));
     const db = {
         prepare(sql) {
             const statement = sqlite.prepare(sql);
-            return {bind(...values) {
-                const params = Object.fromEntries(values.map((value, i) => ['?' + (i+1), value]));
-                return {
-                    first: () => ({...statement.get(params)}),
-                    all: () => ({results: statement.all(params).map(row => ({...row}))})
-                };
-            }};
+            let params = [];
+            return {
+                bind(...values) {
+                    params = /\?\d/.test(sql) ? [Object.fromEntries(values.map((v, i) => ['?' + (i+1), v]))] : values;
+                    return this;
+                },
+                first: () => statement.get(...params) ?? null,
+                all: () => ({results: statement.all(...params).map(row => ({...row}))}),
+                run: () => statement.run(...params)
+            };
         },
         batch: statements => statements.map(statement => statement.all())
     };

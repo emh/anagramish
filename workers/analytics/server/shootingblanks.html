@@ -34,7 +34,7 @@
     <section aria-labelledby="activity-heading">
       <h2 id="activity-heading">Game activity</h2>
       <dl class="metrics results" id="metrics"></dl>
-      <p class="note">A visit is a page load. Visitors count distinct browsers. Each new round counts as a start, including practice and past daily puzzles.</p>
+      <p class="note">A visit is a page load. Visitors count distinct browsers. Each new round counts as a start, including practice and past daily puzzles. Summaries update about every five minutes.</p>
     </section>
     <section aria-labelledby="mode-heading">
       <h2 id="mode-heading">Results by game mode</h2>
@@ -262,7 +262,9 @@ function display(data) {
         starts, attempts, finishes, avgScore, avgTime, ['Feedback', 'feedback', count]
     ], 'No activity in this period.');
 }
+let summaryRetry;
 async function load() {
+    clearTimeout(summaryRetry);
     currentRequest?.abort();
     resetComments();
     const request = new AbortController();
@@ -281,6 +283,11 @@ async function load() {
         if (!response.ok) throw new Error();
         const data = await response.json();
         if (request !== currentRequest) return;
+        if (response.status === 202 && data.pending) {
+            byId('status').textContent = data.message;
+            summaryRetry = setTimeout(load, 15000);
+            return;
+        }
         display(data);
         currentReport = data;
         byId('status').textContent = '';

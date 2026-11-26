@@ -10,6 +10,16 @@ Open [Game analytics](https://analytics.emh.workers.dev/) for today's distinct v
 
 [Anagramish](https://analytics.emh.workers.dev/anagramish) retains the existing report, filters, exports and feedback. The shared Worker uses the original `anagramish-analytics-production` database and ingestion secret. [Shooting Blanks](https://analytics.emh.workers.dev/shootingblanks) reads its own production D1 via the `SHOOTING_DB` binding. Its schema is deployed from the Shooting Blanks repository. Both games' reports, comments and JSON endpoints require the same owner login.
 
+### Shooting Blanks summary cache
+
+The Shooting Blanks game deploys the cache tables and triggers from its own `server/schema.sql`. Apply that schema before deploying a dashboard version that needs it. Existing history enters the refresh queue once. Reapplying the schema preserves the cache.
+
+Every five minutes the shared Worker processes up to four changed blocks of 500 source rowids each. A dashboard request can also advance a due refresh. Game completion and late visit attribution queue the original block. New activity during a rebuild stays queued. The Worker publishes summaries and its checkpoint in one D1 transaction. The first report waits for backfill to finish.
+
+The 1-, 7-, 28- and 90-day reports share these summaries. The overview uses the one-day report. Cached responses are reusable until a new summary generation or UTC day. The summaries keep the browser identifiers needed for exact counts across days and sources. Only the aggregate counts reach the dashboard. Written feedback uses the separate owner-only, paginated query.
+
+The block index assumes stable source rowids and the game's normal write patterns. After a manual operation that renumbers rowids or removes historical events, rebuild the derived cache before serving reports from it.
+
 ## One-time account setup
 
 1. In [repository Pages settings](https://github.com/emh/anagramish/settings/pages), set **Build and deployment → Source → GitHub Actions**. Keep the custom domain `anagramish.com` and HTTPS enabled. Do this before merging: deploying the repository root would expose Worker word-data files and would not configure the API URL.

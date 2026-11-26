@@ -29,7 +29,7 @@
       <div id="shootingblanks"></div>
     </section>
   </div>
-  <p class="note">Game counts include daily and practice rounds. Visitors count distinct browsers.</p>
+  <p class="note">Game counts include daily and practice rounds. Visitors count distinct browsers. Summaries update about every five minutes.</p>
 </main>
 <script>
 const status = document.getElementById('status');
@@ -82,8 +82,8 @@ async function load() {
         const data = await response.json();
         const asOf = new Date(data.today + 'T00:00:00Z');
         document.getElementById('date').textContent = 'Today · ' + dateFormatter.format(asOf) + ' UTC';
-        showSite('anagramish', data.anagramish, data.pending);
-        showSite('shootingblanks', data.shootingblanks, false);
+        showSite('anagramish', data.anagramish, data.anagramish_pending);
+        showSite('shootingblanks', data.shootingblanks, data.shooting_pending);
         status.textContent = '';
         if (data.pending) pendingTimer = setTimeout(load, 15000);
     } catch {

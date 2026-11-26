@@ -1,103 +1,100 @@
-const dayMs = 86_400_000;
-const dayOf = time => new Date(time).toISOString().slice(0, 10);
+import {aggregateShootingDays, readShootingPart, reportWindow} from './shooting-daily.mjs';
 
-function reportWindow(days, now) {
-    const length = [1, 7, 28, 90].includes(Number(days)) ? Number(days) : 28;
-    const day = dayOf(now);
-    const midnight = Date.parse(day + 'T00:00:00Z');
-    const dates = Array.from({length}, (_, i) => dayOf(midnight - (length - i - 1) * dayMs));
-    return {day, dates, bounds: [dates[0] + ' 00:00:00', dayOf(midnight + dayMs) + ' 00:00:00']};
+const refreshInterval = 5 * 60_000;
+const partsPerRefresh = 4;
+const ownsLease = 'EXISTS (SELECT 1 FROM analytics_summary_state WHERE id = 1 AND lease_token = ?)';
+
+export async function refreshShootingSummaries(db, now = Date.now()) {
+    const token = crypto.randomUUID();
+    const lease = await db.prepare(`UPDATE analytics_summary_state SET lease_token = ?, lease_until = ?
+        WHERE id = 1 AND next_refresh <= ? AND lease_until <= ?
+        AND (initial_ready = 0 OR EXISTS (SELECT 1 FROM analytics_dirty_parts)) RETURNING id`)
+        .bind(token, now + 60_000, now, now).first();
+    if (!lease) return;
+
+    try {
+        const {results: dirty} = await db.prepare(`SELECT kind, part, revision FROM analytics_dirty_parts
+            ORDER BY kind, part LIMIT ?`).bind(partsPerRefresh).all();
+        const rebuilt = await Promise.all(dirty.map(({kind, part}) => readShootingPart(db, kind, part)));
+        const writes = [];
+        for (const [index, {kind, part, revision}] of dirty.entries()) {
+            writes.push(db.prepare(`DELETE FROM analytics_daily_summaries
+                WHERE kind = ? AND part = ? AND ${ownsLease}`).bind(kind, part, token));
+            for (const {day, piece, payload} of rebuilt[index]) {
+                writes.push(db.prepare(`INSERT INTO analytics_daily_summaries(kind, part, day, piece, payload)
+                    SELECT ?, ?, ?, ?, ? WHERE ${ownsLease}`).bind(kind, part, day, piece, payload, token));
+            }
+            // A write during the rebuild increments the revision. Its block stays queued.
+            writes.push(db.prepare(`DELETE FROM analytics_dirty_parts
+                WHERE kind = ? AND part = ? AND revision = ? AND ${ownsLease}`).bind(kind, part, revision, token));
+        }
+        const nextTick = (Math.floor(now / refreshInterval) + 1) * refreshInterval;
+        writes.push(db.prepare(`UPDATE analytics_summary_state
+            SET generation = generation + ?, refreshed_at = ?, lease_token = NULL, lease_until = 0,
+                initial_ready = initial_ready OR NOT EXISTS (SELECT 1 FROM analytics_dirty_parts),
+                next_refresh = CASE WHEN (initial_ready = 0 OR ? = 1)
+                    AND EXISTS (SELECT 1 FROM analytics_dirty_parts) THEN 0 ELSE ? END
+            WHERE id = 1 AND lease_token = ?`)
+            .bind(dirty.length ? 1 : 0, now, Number(dirty.length === partsPerRefresh), nextTick, token));
+        // Publish facts, queue acknowledgments and the new generation together.
+        await db.batch(writes);
+    } catch (error) {
+        await db.prepare(`UPDATE analytics_summary_state SET lease_until = 0, lease_token = NULL
+            WHERE id = 1 AND lease_token = ?`).bind(token).run();
+        throw error;
+    }
 }
 
-// Each event uses its own timestamp. An archived puzzle or a game finished
-// after midnight belongs to the UTC day the player actually took that action.
-const range = column => `${column} >= ?1 AND ${column} < ?2`;
-const games = `
-    SELECT started_at, slot, puzzle_id, 'start', NULL, NULL, NULL, NULL
-    FROM games WHERE ${range('started_at')}
-    UNION ALL
-    SELECT a.attempted_at, g.slot, g.puzzle_id, 'guess', NULL, NULL, NULL, NULL
-    FROM attempts a JOIN games g ON g.id = a.game_id WHERE ${range('a.attempted_at')}
-    UNION ALL
-    SELECT finished_at, slot, puzzle_id, status, score,
-        unixepoch(finished_at) - unixepoch(started_at), NULL, NULL
-    FROM games WHERE ${range('finished_at')} AND status IN ('solved', 'revealed')`;
-const feedback = `
-    SELECT f.created_at, g.slot, g.puzzle_id, 'feedback', NULL, NULL, f.heard_before, NULL
-    FROM feedback f LEFT JOIN games g ON g.id = f.game_id WHERE ${range('f.created_at')}`;
-const visits = `
-    SELECT visited_at, NULL, NULL, 'visit', NULL, NULL, NULL, player_id
-    FROM visits WHERE ${range('visited_at')}`;
-const activity = (...queries) => `
-    WITH activity(at, slot, puzzle_id, kind, score, seconds, heard_before, visitor) AS (
-        ${queries.join(' UNION ALL ')}
-    )`;
+export async function shootingReport(db, days = 28, now = Date.now()) {
+    const {day, dates} = reportWindow(days, now);
+    const period = dates.length;
+    // The normal refresh is one indexed lookup. Only compete for a build lease when work is due.
+    const lookup = db.prepare(`SELECT s.initial_ready, c.payload,
+            (s.next_refresh <= ? AND s.lease_until <= ?
+                AND (s.initial_ready = 0 OR EXISTS (SELECT 1 FROM analytics_dirty_parts))) AS due
+        FROM analytics_summary_state s
+        LEFT JOIN analytics_report_cache c ON c.days = ? AND c.day = ?
+            AND c.generation = s.generation AND c.expires_at > ?
+        WHERE s.id = 1`).bind(now, now, period, day, now);
+    let state = await lookup.first();
+    if (state.due) {
+        await refreshShootingSummaries(db, now);
+        state = await lookup.first();
+    }
+    if (!state.initial_ready) return {pending: true, message: 'Preparing Shooting Blanks summaries…'};
+    if (state.payload) return JSON.parse(state.payload);
 
-const gameMetrics = `
-    COUNT(*) FILTER (WHERE kind = 'start') AS starts,
-    COUNT(*) FILTER (WHERE kind = 'guess') AS attempts,
-    COUNT(*) FILTER (WHERE kind IN ('solved', 'revealed')) AS finishes,
-    COUNT(*) FILTER (WHERE kind = 'solved') AS solved,
-    COUNT(*) FILTER (WHERE kind = 'revealed') AS revealed,
-    ROUND(AVG(score), 1) AS avg_score,
-    ROUND(AVG(seconds)) AS avg_seconds`;
-const familiarity = `
-    COUNT(*) FILTER (WHERE heard_before = 'yes') AS heard_yes,
-    COUNT(*) FILTER (WHERE heard_before = 'no') AS heard_no`;
-const allMetrics = `${gameMetrics}, ${familiarity},
-    COUNT(*) FILTER (WHERE kind = 'feedback') AS feedback,
-    COUNT(visitor) AS visits, COUNT(DISTINCT visitor) AS visitors`;
-const allActivity = activity(games, feedback, visits);
-const summaryQuery = `${allActivity} SELECT ${allMetrics} FROM activity`;
-const dailyQuery = `${allActivity} SELECT substr(at, 1, 10) AS day, ${allMetrics}
-    FROM activity GROUP BY day`;
-const modeQuery = `${activity(games)}
-    SELECT CASE WHEN slot = 'daily' THEN 'daily' ELSE 'practice' END AS mode, ${gameMetrics}
-    FROM activity GROUP BY mode`;
-const sourcesQuery = `
-    SELECT COALESCE(NULLIF(a.source, ''), NULLIF(v.referrer_host, ''), 'Direct / unknown') AS source,
-        COALESCE(a.medium, '') AS medium, COALESCE(a.campaign, '') AS campaign,
-        COUNT(*) AS visits, COUNT(DISTINCT v.player_id) AS visitors
-    FROM visits v LEFT JOIN visit_attribution a ON a.player_id = v.player_id AND a.visit_id = v.id
-    WHERE ${range('v.visited_at')}
-    GROUP BY 1, 2, 3 ORDER BY visits DESC, source, medium, campaign LIMIT 50`;
-const phrasesQuery = `${activity(games, feedback)}
-    SELECT p.phrase, ${gameMetrics}, ${familiarity}
-    FROM activity JOIN puzzles p ON p.id = activity.puzzle_id
-    GROUP BY p.id ORDER BY starts DESC, finishes DESC, attempts DESC, p.phrase LIMIT 50`;
+    // Date filters use a single published snapshot, even if cron advances during aggregation.
+    const [checkpoint, facts] = await db.batch([
+        db.prepare('SELECT generation FROM analytics_summary_state WHERE id = 1'),
+        db.prepare('SELECT day, payload FROM analytics_daily_summaries WHERE day BETWEEN ? AND ?')
+            .bind(dates[0], day)
+    ]);
+    const generation = checkpoint.results[0].generation;
+    const report = aggregateShootingDays(facts.results, period, now);
+    const midnight = Date.parse(day + 'T00:00:00Z') + 86_400_000;
+    await db.prepare(`INSERT INTO analytics_report_cache(days, day, generation, expires_at, payload)
+        SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM analytics_summary_state WHERE id = 1 AND generation = ?)
+        ON CONFLICT (days) DO UPDATE SET day = excluded.day, generation = excluded.generation,
+            expires_at = excluded.expires_at, payload = excluded.payload
+        WHERE excluded.day >= analytics_report_cache.day`)
+        .bind(period, day, generation, midnight, JSON.stringify(report), generation).run();
+    return report;
+}
+
+export async function shootingOverview(db, now = Date.now()) {
+    const today = await shootingReport(db, 1, now);
+    return today.pending ? today : {day: today.day, ...today.summary};
+}
+
 const commentsQuery = continuation => `
     SELECT f.id, f.created_at, p.phrase, CASE
         WHEN g.slot = 'daily' THEN 'daily' WHEN g.slot IS NOT NULL THEN 'practice' END AS mode,
         f.heard_before, f.comment
     FROM feedback f LEFT JOIN games g ON g.id = f.game_id LEFT JOIN puzzles p ON p.id = g.puzzle_id
-    WHERE ${range('f.created_at')} AND f.comment <> ''
+    WHERE f.created_at >= ?1 AND f.created_at < ?2 AND f.comment <> ''
         ${continuation ? 'AND (f.created_at, f.id) < (?3, ?4)' : ''}
     ORDER BY f.created_at DESC, f.id DESC LIMIT 31`;
-
-const emptyGame = {starts: 0, attempts: 0, finishes: 0, solved: 0, revealed: 0, avg_score: null, avg_seconds: null};
-const emptyDay = {...emptyGame, heard_yes: 0, heard_no: 0, feedback: 0, visits: 0, visitors: 0};
-
-export async function shootingOverview(db, now = Date.now()) {
-    const {day, bounds} = reportWindow(1, now);
-    const summary = await db.prepare(summaryQuery).bind(...bounds).first();
-    return {day, ...summary};
-}
-
-export async function shootingReport(db, days = 28, now = Date.now()) {
-    const {day, dates, bounds} = reportWindow(days, now);
-    // One D1 batch keeps the totals and breakdowns on the same snapshot.
-    const queries = [summaryQuery, dailyQuery, modeQuery, sourcesQuery, phrasesQuery];
-    const responses = await db.batch(queries.map(sql => db.prepare(sql).bind(...bounds)));
-    const [totals, activityDays, activityModes, sources, phrases] = responses.map(r => r.results);
-    const byDay = new Map(activityDays.map(row => [row.day, row]));
-    const byMode = new Map(activityModes.map(row => [row.mode, row]));
-    return {
-        day, from: dates[0], days: dates.length, summary: totals[0],
-        daily: dates.map(day => byDay.get(day) ?? {day, ...emptyDay}),
-        modes: ['daily', 'practice'].map(mode => byMode.get(mode) ?? {mode, ...emptyGame}),
-        sources, phrases
-    };
-}
 
 export async function shootingFeedback(db, days = 28, now = Date.now(), cursor = null) {
     const {day, dates, bounds} = reportWindow(days, now);
