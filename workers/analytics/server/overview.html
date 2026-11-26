@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Game analytics</title>
+  <link rel="stylesheet" href="/assets/analytics.css">
+</head>
+<body class="hub">
+<main>
+  <nav class="site-switcher" aria-label="Analytics pages">
+    <a href="/" aria-current="page">Overview</a>
+    <a href="/anagramish">Anagramish</a>
+    <a href="/shootingblanks">Shooting Blanks</a>
+  </nav>
+  <header>
+    <div><h1>Game analytics</h1><p class="subhead" id="date">Today · UTC</p></div>
+    <button type="button" class="primary" id="refresh">Refresh</button>
+  </header>
+  <p class="status" id="status" role="status">Loading today’s activity…</p>
+  <div class="site-grid">
+    <section aria-labelledby="anagramish-title">
+      <div class="section-head"><h2 id="anagramish-title">Anagramish</h2><a class="detail-link" href="/anagramish" aria-label="View Anagramish report">View report →</a></div>
+      <div id="anagramish"></div>
+    </section>
+    <section aria-labelledby="shootingblanks-title">
+      <div class="section-head"><h2 id="shootingblanks-title">Shooting Blanks</h2><a class="detail-link" href="/shootingblanks" aria-label="View Shooting Blanks report">View report →</a></div>
+      <div id="shootingblanks"></div>
+    </section>
+  </div>
+  <p class="note">Game counts include daily and practice rounds. Visitors count distinct browsers.</p>
+</main>
+<script>
+const status = document.getElementById('status');
+const refresh = document.getElementById('refresh');
+const formatter = new Intl.NumberFormat();
+const dateFormatter = new Intl.DateTimeFormat(undefined, {
+    timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
+});
+const metrics = [
+    ['visitors', 'Visitors'],
+    ['starts', 'Games started'],
+    ['finishes', 'Games finished'],
+    ['feedback', 'Feedback responses']
+];
+let pendingTimer;
+
+function showSite(id, stats, pending) {
+    const root = document.getElementById(id);
+    root.replaceChildren();
+    if (!stats) {
+        const note = document.createElement('p');
+        note.className = 'empty';
+        note.textContent = pending ? 'Waiting for today’s summary.' : 'Today’s totals are unavailable.';
+        root.append(note);
+        return;
+    }
+    const list = document.createElement('dl');
+    list.className = 'metrics';
+    for (const [key, label] of metrics) {
+        const item = document.createElement('div');
+        item.className = 'metric';
+        const name = document.createElement('dt');
+        const value = document.createElement('dd');
+        name.textContent = label;
+        value.textContent = stats[key] == null ? '—' : formatter.format(stats[key]);
+        item.append(name, value);
+        list.append(item);
+    }
+    root.append(list);
+}
+
+async function load() {
+    clearTimeout(pendingTimer);
+    refresh.disabled = true;
+    status.className = 'status';
+    status.textContent = 'Loading today’s activity…';
+    try {
+        const response = await fetch('/api/overview', {cache: 'no-store'});
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        const asOf = new Date(data.today + 'T00:00:00Z');
+        document.getElementById('date').textContent = 'Today · ' + dateFormatter.format(asOf) + ' UTC';
+        showSite('anagramish', data.anagramish, data.pending);
+        showSite('shootingblanks', data.shootingblanks, false);
+        status.textContent = '';
+        if (data.pending) pendingTimer = setTimeout(load, 15000);
+    } catch {
+        document.getElementById('date').textContent = 'Today · UTC';
+        showSite('anagramish', null, false);
+        showSite('shootingblanks', null, false);
+        status.className = 'status error';
+        status.textContent = 'Couldn’t load today’s activity. Use Refresh to try again.';
+    } finally {
+        refresh.disabled = false;
+    }
+}
+refresh.addEventListener('click', load);
+load();
+</script>
+</body>
+</html>

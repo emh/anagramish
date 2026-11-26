@@ -44,6 +44,27 @@ test('analytics intake and reports require separate server credentials and owner
  assert.equal((await app.analytics.dispatchFetch('https://analytics.test/ingest',{method:'POST',body:'{}'})).status,401);
  assert.equal((await app.analytics.dispatchFetch('https://analytics.test/api/report')).status,403);
  assert.equal((await app.analytics.dispatchFetch('https://analytics.test/',{headers:{'oai-authenticated-user-email':'other@example.test'}})).status,403);
+ for (const path of ['/anagramish','/shootingblanks','/api/overview','/api/shootingblanks','/api/shootingblanks/feedback']) {
+  assert.equal((await app.analytics.dispatchFetch('https://analytics.test'+path)).status,403,path);
+ }
+});
+test('the owner can navigate both reports when only one database is available',async()=>{
+ const headers={'oai-authenticated-user-email':'owner@example.test'};
+ const get=path=>app.analytics.dispatchFetch('https://analytics.test'+path,{headers});
+ const home=await get('/');
+ assert.equal(home.status,200);
+ const html=await home.text();
+ for (const path of ['/anagramish','/shootingblanks']) {
+  assert.ok(html.includes('href="'+path+'"'));
+  assert.equal((await get(path)).status,200);
+ }
+ assert.match((await get('/assets/analytics.css')).headers.get('content-type'),/text\/css/);
+ const overview=await (await get('/api/overview')).json();
+ assert.equal(overview.today,new Date().toISOString().slice(0,10));
+ assert.ok(Number.isInteger(overview.anagramish.visitors));
+ assert.equal(overview.shootingblanks,null);
+ assert.equal((await get('/api/shootingblanks?days=2')).status,400);
+ assert.equal((await get('/api/shootingblanks')).status,503);
 });
 test('analytics deduplicates retries, keeps preview separate, strips referrer paths',async()=>{
  const payload={id:'start:fixture',kind:'game_play',player:crypto.randomUUID(),occurredAt:Date.now(),day:new Date().toISOString().slice(0,10),environment:'preview',mode:'daily',resumed:0};

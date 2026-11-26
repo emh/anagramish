@@ -1,6 +1,10 @@
 import {ingestFeedback,feedbackPage} from './feedback.mjs';
 import {authorized} from './access.mjs';
 import dashboard from './dashboard.html';
+import overviewPage from './overview.html';
+import shootingPage from './shootingblanks.html';
+import stylesheet from './analytics.css';
+import {shootingOverview, shootingReport, shootingFeedback} from './shooting-blanks.mjs';
 import {cachedReport,refreshSummaries} from './summary-cache.mjs';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const allowedKinds=new Set(['visit','game_start','game_play','game_complete','tutorial_start','tutorial_complete','tutorial_lesson_start','tutorial_lesson_complete','tutorial_exit']);
@@ -27,6 +31,40 @@ async function report(url,env) {
  const data=await cachedReport(env,environment,days);
  return json(data,data.pending?202:200);
 }
+
+function asset(body, type = 'text/html') {
+ return new Response(body, {headers:{
+  'Content-Type': type+'; charset=utf-8', 'Cache-Control':'no-store',
+  'X-Robots-Tag':'noindex, nofollow', 'X-Content-Type-Options':'nosniff'
+ }});
+}
+
+async function overview(env) {
+ const now=Date.now();
+ const [anagram, shooting]=await Promise.allSettled([
+  cachedReport(env, env.AUTH_MODE==='sites'?'preview':'production', 28, now),
+  shootingOverview(env.SHOOTING_DB, now)
+ ]);
+ // A game can be temporarily unavailable without hiding the other game's figures.
+ const result={today:new Date(now).toISOString().slice(0,10),anagramish:null,shootingblanks:null,pending:false};
+ for (const [site, report] of [['Anagramish', anagram], ['Shooting Blanks', shooting]]) {
+  if (report.status==='rejected') console.error(site+' overview unavailable',report.reason?.message);
+ }
+ if (anagram.status==='fulfilled') {
+  const data=anagram.value.today_overview;
+  result.pending=!!anagram.value.pending;
+  if (data) result.anagramish={
+   visitors:data.visitors,starts:data.daily.starts+data.practice.starts,
+   finishes:data.daily.completions+data.practice.completions,feedback:data.feedback_count
+  };
+ }
+ if (shooting.status==='fulfilled') {
+  const {visitors,starts,finishes,feedback}=shooting.value;
+  result.shootingblanks={visitors,starts,finishes,feedback};
+ }
+ return json(result);
+}
+
 export default {
  async scheduled(controller,env,ctx) {
   ctx.waitUntil((async()=>{for(const environment of ['production','preview'])await refreshSummaries(env,environment);})());
@@ -43,7 +81,23 @@ export default {
   if(!await authorized(request,env,{access:ctx?.access,onDenied:code=>{authCode=code;}}))return json({error:'Owner sign-in required.',code:authCode},403);
   if(url.pathname==='/api/feedback'&&request.method==='GET'){const data=await feedbackPage(url,env);return json(data,data.status??200);}
   if(url.pathname==='/api/report'&&request.method==='GET')return await report(url,env);
-  if(url.pathname==='/'&&request.method==='GET')return new Response(env.AUTH_MODE==='access'?dashboard.replace('<option value="production">','<option value="production" selected>'):dashboard,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff'}});
+  if(request.method==='GET') {
+   const path=url.pathname.replace(/\/$/,'')||'/';
+   if(path==='/') return asset(overviewPage);
+   if(path==='/anagramish') return asset(env.AUTH_MODE==='access'
+    ? dashboard.replace('<option value="production">','<option value="production" selected>') : dashboard);
+   if(path==='/shootingblanks') return asset(shootingPage);
+   if(path==='/assets/analytics.css') return asset(stylesheet,'text/css');
+   if(path==='/api/overview') return await overview(env);
+   if(path==='/api/shootingblanks'||path==='/api/shootingblanks/feedback') {
+    const days=Number(url.searchParams.get('days')??1);
+    if(![1,7,28,90].includes(days)) return json({error:'Choose a report period of 1, 7, 28 or 90 days.'},400);
+    if(!env.SHOOTING_DB) return json({error:'Shooting Blanks data is unavailable.'},503);
+    if(path==='/api/shootingblanks') return json(await shootingReport(env.SHOOTING_DB,days));
+    const data=await shootingFeedback(env.SHOOTING_DB,days,Date.now(),url.searchParams.get('cursor'));
+    return json(data,data.status??200);
+   }
+  }
   return json({error:'Not found'},404);
  }catch(error){console.error('Analytics request failed',error.message);return json({error:'Analytics temporarily unavailable. Please retry.'},503);}
 }};

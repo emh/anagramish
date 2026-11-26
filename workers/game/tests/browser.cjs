@@ -25,7 +25,7 @@ const assert=require('node:assert/strict');
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  await page.screenshot({path:'/tmp/anagramish-browser-game.png',fullPage:true});
- const dashboard=await browser.newPage();dashboard.on('pageerror',e=>errors.push(e.message));await dashboard.goto('http://127.0.0.1:4174');await dashboard.locator('#report:not([hidden])').waitFor();
+ const dashboard=await browser.newPage();dashboard.on('pageerror',e=>errors.push(e.message));await dashboard.goto('http://127.0.0.1:4174');await dashboard.getByRole('link',{name:'View Anagramish report'}).click();await dashboard.locator('#report:not([hidden])').waitFor();
  await dashboard.getByRole('button',{name:'Refresh'}).click();await dashboard.waitForFunction(()=>Number(document.getElementById('players').textContent)>0);
  await dashboard.screenshot({path:'/tmp/anagramish-browser-analytics.png',fullPage:true});
  await dashboard.selectOption('#environment','production');await dashboard.waitForFunction(()=>document.getElementById('players').textContent==='0');

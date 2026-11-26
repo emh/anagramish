@@ -31,7 +31,7 @@ Run `npm run experiment:difficulty --prefix workers/game` to export the catalog 
 
 ## Production deployment
 
-See [`docs/production.md`](docs/production.md) for the exact one-time Cloudflare and GitHub settings. `.github/workflows/production.yml` deploys analytics, then the API, then the frontend on pushes to `main`. Production remains on GitHub Pages at `anagramish.com`, with `anagramish-api.emh.workers.dev` and `anagramish-analytics.emh.workers.dev`. No custom Worker domains are required.
+See [`docs/production.md`](docs/production.md) for the exact one-time Cloudflare and GitHub settings. `.github/workflows/production.yml` deploys analytics, then the API, then the frontend on pushes to `main`. Production remains on GitHub Pages at `anagramish.com`, with `anagramish-api.emh.workers.dev` and `analytics.emh.workers.dev`. No custom Worker domains are required.
 
 The production browser uses a signed anonymous token stored on the frontend origin, with an explicit CORS allowlist; it does not depend on third-party cookies. Analytics uses verified Cloudflare Access JWTs for the owner dashboard and a private service binding plus ingestion secret for game events. Missing dashboard configuration denies access. Public API requests have a per-IP rate limit; a five-minute cron retries the analytics outbox.
 

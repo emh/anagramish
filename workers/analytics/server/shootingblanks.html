@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Shooting Blanks analytics</title>
+  <link rel="stylesheet" href="/assets/analytics.css">
+</head>
+<body class="hub">
+<main>
+  <nav class="site-switcher" aria-label="Analytics pages">
+    <a href="/">Overview</a>
+    <a href="/anagramish">Anagramish</a>
+    <a href="/shootingblanks" aria-current="page">Shooting Blanks</a>
+  </nav>
+  <header>
+    <div><h1>Shooting Blanks analytics</h1><p class="subhead" id="range">Production activity · UTC</p></div>
+    <div class="controls">
+      <label>Period
+        <select id="days">
+          <option value="1">Today (UTC)</option>
+          <option value="7">7 days</option>
+          <option value="28" selected>28 days</option>
+          <option value="90">90 days</option>
+        </select>
+      </label>
+      <button type="button" class="primary" id="refresh">Refresh</button>
+      <button type="button" id="download" disabled>Download JSON</button>
+    </div>
+  </header>
+  <p class="status" id="status" role="status">Loading analytics…</p>
+  <div class="report-grid" id="report" hidden>
+    <section aria-labelledby="activity-heading">
+      <h2 id="activity-heading">Game activity</h2>
+      <dl class="metrics results" id="metrics"></dl>
+      <p class="note">A visit is a page load. Visitors count distinct browsers. Each new round counts as a start, including practice and past daily puzzles.</p>
+    </section>
+    <section aria-labelledby="mode-heading">
+      <h2 id="mode-heading">Results by game mode</h2>
+      <div class="table-scroll results" id="modes"></div>
+      <p class="note">A finish includes solving the phrase or watching the final letter appear. Average score and elapsed time use finished rounds, including a score of zero for a full reveal.</p>
+    </section>
+    <section aria-labelledby="familiarity-heading">
+      <h2 id="familiarity-heading">Have you heard this phrase before?</h2>
+      <dl class="metrics results" id="feedback"></dl>
+      <p class="note">Yes and No count answers from finished rounds. Total feedback also includes general comments.</p>
+      <div class="controls results"><button type="button" id="load-comments">Load written feedback</button></div>
+      <p class="status" id="comment-status" role="status"></p>
+      <div id="comments"></div>
+      <button type="button" id="more-comments" hidden>Load older comments</button>
+    </section>
+    <section aria-labelledby="source-heading">
+      <h2 id="source-heading">Traffic sources</h2>
+      <div class="table-scroll results" id="sources"></div>
+      <p class="note">Up to 50 sources by visits. Campaign tags take priority over the referring website. Direct or unknown visits have no recorded source.</p>
+    </section>
+    <section aria-labelledby="phrase-heading">
+      <h2 id="phrase-heading">Phrase results</h2>
+      <div class="table-scroll results" id="phrases"></div>
+      <p class="note">Up to 50 phrases with activity in this period. Yes and No are responses to the phrase familiarity question.</p>
+    </section>
+    <section aria-labelledby="daily-heading">
+      <h2 id="daily-heading">Daily activity</h2>
+      <div class="table-scroll results" id="daily"></div>
+      <p class="note">Each event counts on its UTC date. A round can start and finish on different days.</p>
+    </section>
+  </div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const countFormat = new Intl.NumberFormat();
+const scoreFormat = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
+const dateFormat = new Intl.DateTimeFormat(undefined, {
+    timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric'
+});
+let currentReport = null;
+let currentRequest = null;
+let commentsRequest = null;
+let commentsCursor = null;
+let comments = [];
+
+function count(value) {
+    return value == null ? '—' : countFormat.format(value);
+}
+function score(value) {
+    return value == null ? '—' : scoreFormat.format(value) + '%';
+}
+function duration(value) {
+    if (value == null) return '—';
+    const seconds = Math.round(value);
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor(seconds / 60) % 60;
+    if (hours) return hours + 'h ' + minutes + 'm';
+    if (minutes) return minutes + 'm ' + (seconds % 60) + 's';
+    return seconds + 's';
+}
+function mode(value) {
+    return value === 'practice' ? 'Practice' : value === 'daily' ? 'Daily' : value;
+}
+function date(day) {
+    return dateFormat.format(new Date(day + 'T00:00:00Z'));
+}
+function metricList(id, summary, definitions) {
+    const list = byId(id);
+    list.replaceChildren();
+    for (const [label, key, format = count] of definitions) {
+        const group = document.createElement('div');
+        group.className = 'metric';
+        const name = document.createElement('dt');
+        const value = document.createElement('dd');
+        name.textContent = label;
+        value.textContent = format(summary[key]);
+        group.append(name, value);
+        list.append(group);
+    }
+}
+function emptyMessage(root, text) {
+    const p = document.createElement('p');
+    p.className = 'empty';
+    p.textContent = text;
+    root.append(p);
+}
+function table(id, rows, columns, empty) {
+    const root = byId(id);
+    root.replaceChildren();
+    if (!rows.length) {
+        emptyMessage(root, empty);
+        return;
+    }
+    const table = document.createElement('table');
+    table.setAttribute('aria-labelledby', root.closest('section').querySelector('h2').id);
+    const head = table.createTHead().insertRow();
+    for (const [label, , , text] of columns) {
+        const cell = document.createElement('th');
+        cell.scope = 'col';
+        cell.textContent = label;
+        if (text) cell.className = 'text-cell';
+        head.append(cell);
+    }
+    const body = table.createTBody();
+    for (const row of rows) {
+        const tr = body.insertRow();
+        for (const [, key, format, text] of columns) {
+            const cell = tr.insertCell();
+            cell.textContent = format ? format(row[key]) : (row[key] || '—');
+            if (text) cell.className = 'text-cell';
+        }
+    }
+    root.append(table);
+}
+function renderComments(items) {
+    const root = byId('comments');
+    root.replaceChildren();
+    if (!items.length) {
+        emptyMessage(root, 'No written feedback in this period.');
+        return;
+    }
+    const title = document.createElement('h3');
+    title.textContent = 'Latest comments';
+    const list = document.createElement('ul');
+    list.className = 'comments';
+    for (const item of items) {
+        const li = document.createElement('li');
+        const phrase = document.createElement('strong');
+        phrase.textContent = item.phrase || 'General feedback';
+        const context = document.createElement('small');
+        const details = [mode(item.mode), item.created_at + ' UTC'].filter(Boolean);
+        if (item.heard_before != null) details.push(item.heard_before === 'yes' ? 'Heard before' : 'Hadn’t heard it before');
+        context.textContent = details.join(' · ');
+        const comment = document.createElement('p');
+        comment.textContent = item.comment;
+        li.append(phrase, context, comment);
+        list.append(li);
+    }
+    root.append(title, list);
+}
+function resetComments() {
+    commentsRequest?.abort();
+    commentsRequest = null;
+    commentsCursor = null;
+    comments = [];
+    byId('comments').replaceChildren();
+    byId('comment-status').textContent = '';
+    byId('comment-status').className = 'status';
+    byId('load-comments').disabled = false;
+    byId('more-comments').disabled = false;
+    byId('more-comments').hidden = true;
+}
+async function loadComments(more = false) {
+    if (!currentReport) return;
+    const report = currentReport;
+    const request = new AbortController();
+    commentsRequest = request;
+    const params = new URLSearchParams({days: byId('days').value});
+    if (more && commentsCursor) params.set('cursor', commentsCursor);
+    byId('load-comments').disabled = true;
+    byId('more-comments').disabled = true;
+    byId('comment-status').className = 'status';
+    byId('comment-status').textContent = 'Loading comments…';
+    try {
+        const response = await fetch('/api/shootingblanks/feedback?' + params, {
+            signal: request.signal, cache: 'no-store'
+        });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (request !== commentsRequest) return;
+        if (report.day !== data.day || report.from !== data.from) {
+            byId('comment-status').textContent = 'A new UTC day has started. Refresh the report to load comments.';
+            return;
+        }
+        comments = more ? [...comments, ...data.items] : data.items;
+        commentsCursor = data.next_cursor;
+        renderComments(comments);
+        byId('more-comments').hidden = !commentsCursor;
+        byId('comment-status').textContent = comments.length ? count(comments.length) + ' comments loaded.' : '';
+    } catch {
+        if (request !== commentsRequest) return;
+        byId('comment-status').className = 'status error';
+        byId('comment-status').textContent = 'Couldn’t load written feedback. Please try again.';
+    } finally {
+        if (request === commentsRequest) {
+            byId('load-comments').disabled = false;
+            byId('more-comments').disabled = false;
+        }
+    }
+}
+
+const starts = ['Starts', 'starts', count];
+const attempts = ['Guesses', 'attempts', count];
+const finishes = ['Finishes', 'finishes', count];
+const solved = ['Solved', 'solved', count];
+const revealed = ['Fully revealed', 'revealed', count];
+const avgScore = ['Avg. score', 'avg_score', score];
+const avgTime = ['Avg. time', 'avg_seconds', duration];
+
+function display(data) {
+    const s = data.summary;
+    const range = data.from === data.day ? date(data.day) : date(data.from) + ' – ' + date(data.day);
+    byId('range').textContent = range + ' · UTC';
+    metricList('metrics', s, [
+        ['Visits', 'visits'], ['Visitors', 'visitors'], ['Games started', 'starts'], ['Guesses submitted', 'attempts'],
+        ['Games finished', 'finishes'], ['Phrases solved', 'solved'], ['Average score', 'avg_score', score],
+        ['Average finish time', 'avg_seconds', duration]
+    ]);
+    table('modes', data.modes, [
+        ['Mode', 'mode', mode], starts, attempts, finishes, solved, revealed, avgScore, avgTime
+    ], 'No game activity in this period.');
+    metricList('feedback', s, [
+        ['Feedback responses', 'feedback'], ['Yes', 'heard_yes'], ['No', 'heard_no']
+    ]);
+    table('sources', data.sources, [
+        ['Source', 'source'], ['Medium', 'medium', null, true], ['Campaign', 'campaign', null, true],
+        ['Visits', 'visits', count], ['Visitors', 'visitors', count]
+    ], 'No visits in this period.');
+    table('phrases', data.phrases, [
+        ['Phrase', 'phrase'], starts, attempts, finishes, solved, revealed, avgScore, avgTime,
+        ['Yes', 'heard_yes', count], ['No', 'heard_no', count]
+    ], 'No phrase activity in this period.');
+    table('daily', [...data.daily].sort((a, b) => b.day.localeCompare(a.day)), [
+        ['Date (UTC)', 'day'], ['Visits', 'visits', count], ['Visitors', 'visitors', count],
+        starts, attempts, finishes, avgScore, avgTime, ['Feedback', 'feedback', count]
+    ], 'No activity in this period.');
+}
+async function load() {
+    currentRequest?.abort();
+    resetComments();
+    const request = new AbortController();
+    currentRequest = request;
+    currentReport = null;
+    byId('refresh').disabled = true;
+    byId('download').disabled = true;
+    byId('report').hidden = true;
+    byId('range').textContent = 'Production activity · UTC';
+    byId('status').className = 'status';
+    byId('status').textContent = 'Loading analytics…';
+    try {
+        const response = await fetch('/api/shootingblanks?days=' + byId('days').value, {
+            signal: request.signal, cache: 'no-store'
+        });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (request !== currentRequest) return;
+        display(data);
+        currentReport = data;
+        byId('status').textContent = '';
+        byId('report').hidden = false;
+        byId('download').disabled = false;
+    } catch {
+        if (request !== currentRequest) return;
+        byId('status').className = 'status error';
+        byId('status').textContent = 'Couldn’t load this report. Use Refresh to try again.';
+    } finally {
+        if (request === currentRequest) byId('refresh').disabled = false;
+    }
+}
+byId('download').addEventListener('click', () => {
+    if (!currentReport) return;
+    const file = new Blob([JSON.stringify(currentReport, null, 2) + '\n'], {type: 'application/json'});
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'shootingblanks-' + currentReport.from + '-to-' + currentReport.day + '.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+byId('load-comments').addEventListener('click', () => loadComments());
+byId('more-comments').addEventListener('click', () => loadComments(true));
+byId('refresh').addEventListener('click', load);
+byId('days').addEventListener('change', load);
+load();
+</script>
+</body>
+</html>

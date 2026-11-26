@@ -1,0 +1,118 @@
+.site-switcher {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 18px;
+    margin: 0 0 25px;
+    border-bottom: 1px solid #d5dfec;
+}
+.site-switcher a {
+    padding: 8px 0 10px;
+    border-bottom: 2px solid transparent;
+    color: #53627a;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+}
+.site-switcher a[aria-current="page"] { border-color: #2459d3; color: #17243c; }
+.site-switcher a:hover { color: #2459d3; }
+.site-switcher a:focus-visible, .hub :focus-visible {
+    outline: 2px solid #2459d3;
+    outline-offset: 3px;
+}
+
+.hub, .hub * { box-sizing: border-box; }
+body.hub {
+    margin: 0;
+    background: #f4f7fc;
+    color: #17243c;
+    font: 16px/1.5 system-ui, sans-serif;
+}
+.hub [hidden] { display: none !important; }
+.hub main { width: 100%; max-width: 1160px; margin: auto; padding: 32px 24px 60px; }
+.hub h1, .hub h2, .hub p, .hub dl, .hub dd { margin: 0; }
+.hub h1 { font-size: 28px; line-height: 1.2; }
+.hub h2 { font-size: 19px; line-height: 1.35; }
+.hub a { color: #2459d3; }
+.hub .site-switcher a { color: #53627a; }
+.hub .site-switcher a[aria-current="page"] { color: #17243c; }
+.hub .site-switcher a:hover { color: #2459d3; }
+.hub header, .hub .section-head, .hub .controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+}
+.hub header { align-items: end; margin-bottom: 22px; }
+.hub .subhead, .hub .note, .hub .status, .hub .empty { color: #53627a; }
+.hub .subhead { margin-top: 6px; }
+.hub .note, .hub .status, .hub .empty { font-size: 14px; }
+.hub .note { margin-top: 12px; }
+.hub .status:not(:empty) { margin: 14px 0; }
+.hub .status.error { color: #a32121; }
+.hub .controls { justify-content: start; align-items: end; gap: 8px; }
+.hub label { display: grid; gap: 4px; font-size: 14px; }
+.hub button, .hub select {
+    padding: 8px 12px;
+    min-height: 40px;
+    border: 1px solid #b9c7dc;
+    border-radius: 7px;
+    background: white;
+    color: #17243c;
+    font: inherit;
+}
+.hub button { cursor: pointer; font-weight: 600; }
+.hub button.primary { color: white; border-color: #2459d3; background: #2459d3; }
+.hub button:disabled { cursor: default; opacity: .55; }
+.hub section {
+    min-width: 0;
+    padding: 20px;
+    border: 1px solid #dce4f0;
+    border-radius: 10px;
+    background: white;
+}
+.hub .site-grid, .hub .report-grid { display: grid; gap: 18px; }
+.hub .site-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hub .section-head { min-height: 26px; margin-bottom: 16px; }
+.hub .detail-link { font-size: 14px; font-weight: 600; text-underline-offset: 3px; }
+.hub .metrics { display: grid; gap: 12px; }
+.hub .site-grid .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hub .report-grid .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.hub .metric { padding: 12px 14px; border-radius: 7px; background: #f5f8fc; }
+.hub .metric dt { font-size: 14px; color: #53627a; }
+.hub .metric dd {
+    overflow-wrap: anywhere;
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+}
+.hub .results { margin-top: 16px; }
+.hub .table-scroll { max-width: 100%; overflow-x: auto; }
+.hub table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.hub th, .hub td {
+    padding: 9px 10px;
+    border-bottom: 1px solid #e6ecf4;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.hub th { color: #53627a; font-weight: 600; }
+.hub tr:last-child td { border-bottom: 0; }
+.hub th:first-child, .hub td:first-child, .hub .text-cell { text-align: left; }
+.hub th:first-child, .hub td:first-child { padding-left: 0; }
+.hub .comments { display: grid; margin: 0; padding: 0; list-style: none; }
+.hub .comments li { padding: 12px 0; border-bottom: 1px solid #e6ecf4; overflow-wrap: anywhere; }
+.hub .comments li:last-child { border-bottom: 0; }
+.hub .comments p { margin-top: 5px; white-space: pre-wrap; }
+.hub .comments small { display: block; margin-top: 2px; color: #53627a; }
+
+@media (max-width: 760px) {
+    .hub main { padding: 22px 16px 40px; }
+    .hub .site-grid { grid-template-columns: 1fr; }
+    .hub .report-grid .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hub .controls { width: 100%; }
+    .hub section { padding: 16px; }
+    .hub .metric { padding: 10px; }
+    .hub .metric dd { font-size: 24px; }
+}

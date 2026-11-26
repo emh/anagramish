@@ -29,17 +29,22 @@ async function database(name) {
 }
 const game = await database('anagramish-game-production');
 const analytics = await database('anagramish-analytics-production');
+const shooting = databases.find(db => db.name === 'shooting-blanks');
+if (!shooting) throw new Error('The Shooting Blanks production database was not found.');
 const base = {main:'dist/server/index.js', compatibility_date:'2026-08-01', workers_dev:true, preview_urls:false};
 const binding = db => [{binding:'DB',database_name:db.name,database_id:db.uuid,migrations_dir:'drizzle'}];
 await writeFile('workers/game/wrangler.production.json', JSON.stringify({
     ...base, name:'anagramish-api', d1_databases:binding(game),
     vars:{TRAFFIC_ENV:'production',TUTORIAL_EXPERIMENT:'tutorial-short-v1',FRONTEND_ORIGIN:'https://anagramish.com'},
-    services:[{binding:'ANALYTICS',service:'anagramish-analytics'}],
+    services:[{binding:'ANALYTICS',service:'analytics'}],
     ratelimits:[{name:'RATE_LIMITER',namespace_id:'1001',simple:{limit:120,period:60}}],
     triggers:{crons:['*/5 * * * *']}
 },null,2));
 await writeFile('workers/analytics/wrangler.production.json', JSON.stringify({
-    ...base, name:'anagramish-analytics', d1_databases:binding(analytics),
+    ...base, name:'analytics', d1_databases:[
+        ...binding(analytics),
+        {binding:'SHOOTING_DB', database_name:shooting.name, database_id:shooting.uuid}
+    ],
     triggers:{crons:['*/5 * * * *']},
     vars:{AUTH_MODE:'access', ADMIN_EMAIL:(process.env.ANALYTICS_ADMIN_EMAIL || '').trim(),ACCESS_ISSUER:(process.env.CF_ACCESS_ISSUER || '').trim(),ACCESS_AUD:(process.env.CF_ACCESS_AUD || '').trim()}
 },null,2));
@@ -49,5 +54,5 @@ await writeFile('workers/game/dist/client/api-config.mjs', "export const API_ORI
 await writeFile('workers/game/dist/client/CNAME', 'anagramish.com\n');
 await writeFile('workers/game/dist/client/.nojekyll', '');
 if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY,
-    'Production endpoints: https://anagramish-api.emh.workers.dev and https://anagramish-analytics.emh.workers.dev.\n' +
+    'Production endpoints: https://anagramish-api.emh.workers.dev and https://analytics.emh.workers.dev.\n' +
     (!process.env.CF_ACCESS_AUD ? '\nAnalytics reports remain locked until Cloudflare Access settings are supplied.\n' : ''));

@@ -1,8 +1,14 @@
 # Production deployment
 
-GitHub Pages serves `https://anagramish.com`. The game API is `https://anagramish-api.emh.workers.dev`; analytics is `https://anagramish-analytics.emh.workers.dev`. Custom domains are optional. Neither Worker serves the game frontend.
+GitHub Pages serves `https://anagramish.com`. The game API is `https://anagramish-api.emh.workers.dev`; analytics is `https://analytics.emh.workers.dev`. Custom domains are optional. Neither Worker serves the game frontend.
 
 The browser stores a signed anonymous player token on `anagramish.com` and sends it in the Authorization header. This avoids third-party cookie restrictions. Tokens expire after one year and renew on game load. Clearing site storage creates a new anonymous player; saved games remain separate from the token. No user account or third-party runtime dependency is introduced.
+
+## Shared game dashboard
+
+Open [Game analytics](https://analytics.emh.workers.dev/) for today's distinct visitors, games started, games finished and feedback submissions. Both games use UTC event dates and include daily and practice rounds. The same browser can appear on both sites.
+
+[Anagramish](https://analytics.emh.workers.dev/anagramish) retains the existing report, filters, exports and feedback. The shared Worker uses the original `anagramish-analytics-production` database and ingestion secret. [Shooting Blanks](https://analytics.emh.workers.dev/shootingblanks) reads its own production D1 via the `SHOOTING_DB` binding. Its schema is deployed from the Shooting Blanks repository. Both games' reports, comments and JSON endpoints require the same owner login.
 
 ## One-time account setup
 
@@ -27,7 +33,7 @@ The browser stores a signed anonymous player token on `anagramish.com` and sends
 After the first Worker deployment:
 
 1. Set up Cloudflare Zero Trust and choose an Access team name.
-2. Open **Workers & Pages → anagramish-analytics → Access**, enable Access for **All traffic**, and select the Cloudflare account policy. Configure the corresponding Access application to cover the entire hostname, with an **Allow** policy for your exact email. One-time PIN login is sufficient. Remove any broad Allow policies; do not add a public Bypass policy.
+2. Open **Workers & Pages → analytics → Access**, enable Access for **All traffic**, and select the Cloudflare account policy. Configure the corresponding Access application to cover the entire hostname, with an **Allow** policy for your exact email. One-time PIN login is sufficient. Remove any broad Allow policies; do not add a public Bypass policy.
 3. From that Access application, copy the **Application Audience (AUD) Tag**. Add repository variables `CF_ACCESS_AUD` with that tag and `CF_ACCESS_ISSUER` with `https://YOUR-TEAM.cloudflareaccess.com` (no trailing slash). Keep `ANALYTICS_ADMIN_EMAIL` set to the same allowed email.
 4. Run **Actions → Deploy production → Run workflow** on `main`. Open the analytics URL and sign in. Reports default to Production.
 
