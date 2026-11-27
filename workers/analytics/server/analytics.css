@@ -64,20 +64,31 @@ body.hub {
 .hub button { cursor: pointer; font-weight: 600; }
 .hub button.primary { color: white; border-color: #2459d3; background: #2459d3; }
 .hub button:disabled { cursor: default; opacity: .55; }
+.summary-header > div:first-child { flex: 1 1 20rem; min-width: 0; }
 .summary-controls { max-width: 100%; }
 .hub .summary-controls label { margin-bottom: 4px; color: #53627a; }
 .summary-actions, .day-picker { display: flex; align-items: center; }
 .summary-actions { flex-wrap: wrap; gap: 6px; }
-.day-picker { align-items: stretch; }
+.day-picker { align-items: stretch; position: relative; padding-right: 20px; }
 .hub .day-picker button { padding-inline: 10px; }
 .day-picker button:first-child { border-radius: 7px 0 0 7px; }
-.day-picker button:last-child { border-radius: 0 7px 7px 0; }
+.day-picker #next-day { border-radius: 0 7px 7px 0; }
 .day-picker input {
     min-height: 40px; min-width: 0; padding: 6px 8px;
     border: solid #b9c7dc; border-width: 1px 0; border-radius: 0;
     background: white; color: #17243c; font: inherit; color-scheme: light;
 }
 .day-picker :focus-visible { position: relative; z-index: 1; }
+#summary-spinner {
+    position: absolute; right: 0; top: calc(50% - 7px);
+    width: 14px; height: 14px;
+    border: 2px solid #c6d4ea; border-top-color: #2459d3; border-radius: 50%;
+    animation: summary-spin .75s linear infinite;
+}
+@keyframes summary-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+    #summary-spinner { animation: none; }
+}
 .hub section {
     min-width: 0;
     padding: 20px;
@@ -217,6 +228,7 @@ body.hub {
 
 @media (max-width: 760px) {
     .hub .summary-actions button { padding-inline: 8px; font-size: 14px; }
+    .day-picker input { padding-inline: 4px; }
     .hub main { padding: 22px 16px 40px; }
     .hub .site-grid { grid-template-columns: 1fr; }
     .hub .report-grid .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -226,4 +238,8 @@ body.hub {
     .hub .metric dd { font-size: 24px; }
     .history-chart { --plot-height: 120px; grid-template-columns: max-content repeat(7, minmax(0, 1fr)); row-gap: 20px; }
     .history-scale.repeat-scale { display: block; }
+}
+
+@media (max-width: 375px) {
+    .summary-header .subhead { min-height: 3em; }
 }

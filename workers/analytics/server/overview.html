@@ -14,7 +14,7 @@
     <a href="/anagramish">Anagramish</a>
     <a href="/shootingblanks">Shooting Blanks</a>
   </nav>
-  <header>
+  <header class="summary-header">
     <div><h1>Game analytics</h1><p class="subhead" id="date">Today · UTC</p></div>
     <div class="summary-controls">
       <label for="summary-day">Summary date (UTC)</label>
@@ -23,13 +23,14 @@
           <button type="button" id="previous-day" aria-label="Previous day" title="Previous day">←</button>
           <input id="summary-day" type="date" min="0001-01-01" required>
           <button type="button" id="next-day" aria-label="Next day" title="Next day">→</button>
+          <span id="summary-spinner" role="status" aria-label="Loading summary" hidden></span>
         </div>
         <button type="button" id="today">Today</button>
         <button type="button" class="primary" id="refresh">Refresh</button>
       </div>
     </div>
   </header>
-  <p class="status" id="status" role="status">Loading daily activity…</p>
+  <p class="status" id="status" role="status"></p>
   <div class="site-grid">
     <section aria-labelledby="anagramish-title">
       <div class="section-head"><h2 id="anagramish-title">Anagramish</h2><a class="detail-link" href="/anagramish" aria-label="View Anagramish report">View report →</a></div>
@@ -77,6 +78,7 @@
 <script>
 const status = document.getElementById('status');
 const refresh = document.getElementById('refresh');
+const summarySpinner = document.getElementById('summary-spinner');
 const dateInput = document.getElementById('summary-day');
 const previousDay = document.getElementById('previous-day');
 const nextDay = document.getElementById('next-day');
@@ -118,6 +120,9 @@ function updateDateControls(day, today) {
     dateInput.value = day;
     previousDay.disabled = day === dateInput.min;
     nextDay.disabled = todayButton.disabled = day === today;
+}
+
+function showDate(day, today) {
     const date = dateFormatter.format(new Date(day + 'T00:00:00Z'));
     document.getElementById('date').textContent = (day === today ? 'Today · ' : '') + date + ' UTC';
 }
@@ -169,10 +174,10 @@ function savedDays(today) {
 function showSite(id, stats, pending) {
     const root = document.getElementById(id);
     root.replaceChildren();
-    if (!stats) {
+    if (!stats && !pending) {
         const note = document.createElement('p');
         note.className = 'empty';
-        note.textContent = pending ? 'Waiting for this day’s summary.' : 'Totals for this day are unavailable.';
+        note.textContent = 'Totals for this day are unavailable.';
         root.append(note);
         return;
     }
@@ -184,7 +189,7 @@ function showSite(id, stats, pending) {
         const name = document.createElement('dt');
         const value = document.createElement('dd');
         name.textContent = label;
-        value.textContent = stats[key] == null ? '—' : formatter.format(stats[key]);
+        value.textContent = stats?.[key] == null ? '—' : formatter.format(stats[key]);
         item.append(name, value);
         list.append(item);
     }
@@ -197,22 +202,20 @@ async function load() {
     const historical = selectedDay !== null;
     const day = selectedDay || today;
     updateDateControls(day, today);
-    if (displayedDay !== day) {
-        document.getElementById('anagramish').replaceChildren();
-        document.getElementById('shootingblanks').replaceChildren();
-        displayedDay = day;
-    }
+    showDate(displayedDay || day, today);
     clearTimeout(pendingTimer);
+    pendingTimer = undefined;
     summaryRequest?.abort();
     const request = new AbortController();
     summaryRequest = request;
     refresh.disabled = true;
     status.className = 'status';
-    status.textContent = 'Loading daily activity…';
+    status.textContent = '';
     try {
         const cache = historical ? savedDays(today) : null;
         let data = cache?.entries.find(entry => completeSnapshot(entry, day, today));
         if (!data) {
+            summarySpinner.hidden = false;
             const url = historical ? '/api/overview?date=' + day : '/api/overview';
             const response = await fetch(url, {cache: 'no-store', signal: request.signal});
             if (!response.ok) throw new Error();
@@ -226,18 +229,25 @@ async function load() {
                 try { localStorage.setItem(dayCacheKey, JSON.stringify(cache)); } catch {}
             }
         }
+        if (data.pending) {
+            pendingTimer = setTimeout(load, 15000);
+            if (displayedDay) return;
+        } else if (!data.anagramish && !data.shootingblanks) {
+            throw new Error();
+        }
         showSite('anagramish', data.anagramish, data.anagramish_pending);
         showSite('shootingblanks', data.shootingblanks, data.shooting_pending);
-        status.textContent = '';
-        if (data.pending) pendingTimer = setTimeout(load, 15000);
+        if (data.anagramish || data.shootingblanks) displayedDay = day;
+        showDate(day, today);
     } catch {
         if (request !== summaryRequest) return;
-        showSite('anagramish', null, false);
-        showSite('shootingblanks', null, false);
         status.className = 'status error';
-        status.textContent = 'Couldn’t load this day’s activity. Use Refresh to try again.';
+        status.textContent = 'Couldn’t load activity for ' + day + ' UTC. Use Refresh to try again.';
     } finally {
-        if (request === summaryRequest) refresh.disabled = false;
+        if (request === summaryRequest) {
+            summarySpinner.hidden = !pendingTimer;
+            refresh.disabled = false;
+        }
     }
 }
 const historyKey = 'game-analytics:history:v1:' + historyEnvironment;
@@ -477,6 +487,8 @@ todayButton.addEventListener('click', () => selectDay(utcToday()));
 window.addEventListener('popstate', loadLocation);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadHistory(); });
 window.addEventListener('pageshow', event => { if (event.persisted) loadHistory(); });
+showSite('anagramish', null, true);
+showSite('shootingblanks', null, true);
 loadLocation();
 loadHistory();
 </script>

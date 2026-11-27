@@ -33,6 +33,7 @@ async function verifyDayPicker(setup) {
     const {page, api} = await setup({touch: true});
     const picker = page.locator('#summary-day');
     const previous = page.locator('#previous-day'), next = page.locator('#next-day');
+    const spinner = page.locator('#summary-spinner');
     const chartDays = () => page.locator('#history-chart .history-day').evaluateAll(nodes => nodes.map(n => n.dataset.day));
     const old = '2026-02-28', yesterday = '2026-03-31';
     const reads = day => api.cardReads.filter(d => d === day).length;
@@ -51,8 +52,16 @@ async function verifyDayPicker(setup) {
         assert.equal(await next.isDisabled(), date === api.today);
     }
 
+    const firstLoad = Promise.withResolvers();
+    api.interceptDay = async () => { await firstLoad.promise; return false; };
     await page.goto(origin + '?date=' + old);
+    await spinner.waitFor();
+    assert.equal(await page.locator('#status').innerText(), '');
+    assert.equal(await page.locator('.site-grid dd').count(), 8, 'first load reserves space for every metric');
+    api.interceptDay = null;
+    firstLoad.resolve();
     await expectDay(old);
+    await spinner.waitFor({state: 'hidden'});
     await page.locator('.history-day').last().waitFor();
     const chart = await chartDays();
     assert.ok(old < chart[0], 'a deep link can open dates before the chart');
@@ -65,6 +74,7 @@ async function verifyDayPicker(setup) {
     await expectDay('2026-03-01');
     await previous.click();
     await expectDay(old);
+    assert.equal(await spinner.isVisible(), false, 'cached selection needs no spinner');
     await page.reload();
     await expectDay(old);
     assert.equal(reads(old), 1, 'completed day is reused across refreshes, navigation and reload');
@@ -82,21 +92,40 @@ async function verifyDayPicker(setup) {
     assert.deepEqual(await chartDays(), chart);
     assert.equal(api.historyReads, 1, 'day selection and card refresh leave the 14-day chart cached');
 
-    // A slow response for an earlier selection cannot replace the current cards.
-    let release;
-    const hold = new Promise(resolve => {release = resolve;});
+    // The picker follows the requested day immediately. The cards and their
+    // own date caption stay together until the latest selection is ready.
+    async function displayedCards() {
+        return page.evaluate(() => {
+            const top = selector => document.querySelector(selector).getBoundingClientRect().top + scrollY;
+            return {
+                date: document.querySelector('#date').textContent,
+                counts: [...document.querySelectorAll('.site-grid dd')].map(node => node.textContent),
+                tops: ['.site-grid', '#anagramish-title', '#shootingblanks-title', '#history-title'].map(top)
+            };
+        });
+    }
+    const before = await displayedCards();
+    const held = new Map(['2026-03-06', '2026-03-07'].map(day => [day, Promise.withResolvers()]));
     api.interceptDay = async (route, day) => {
-        if (day !== '2026-03-06') return false;
-        await hold;
+        await held.get(day).promise;
         await route.fulfill({json: dayOverview(day, api.today)});
         return true;
     };
     await Promise.all([page.waitForRequest('**/api/overview?date=2026-03-06'), picker.fill('2026-03-06')]);
-    await picker.fill('2026-03-07');
-    await expectDay('2026-03-07');
-    release();
+    await spinner.waitFor();
+    assert.ok(await spinner.evaluate(el => !!el.closest('.summary-controls')), 'spinner is beside the date controls');
+    assert.equal(await page.locator('#status').innerText(), '');
+    assert.equal(await picker.inputValue(), '2026-03-06');
+    assert.deepEqual(await displayedCards(), before, 'pending selection preserves card values, caption and page geometry');
+
+    await Promise.all([page.waitForRequest('**/api/overview?date=2026-03-07'), picker.fill('2026-03-07')]);
+    held.get('2026-03-06').resolve();
     await page.clock.runFor(100);
+    assert.ok(await spinner.isVisible(), 'an earlier request cannot clear the active spinner');
+    assert.deepEqual(await displayedCards(), before);
+    held.get('2026-03-07').resolve();
     await expectDay('2026-03-07');
+    await spinner.waitFor({state: 'hidden'});
 
     // A partly available day remains retryable even after a reload.
     const partial = '2026-03-08';
@@ -113,29 +142,36 @@ async function verifyDayPicker(setup) {
     assert.equal(reads(partial), 2);
 
     const retry = '2026-03-09';
+    const lastGood = await displayedCards();
     api.interceptDay = async route => {
         await route.fulfill({status: 503, json: {error: 'Unavailable'}});
         return true;
     };
     await picker.fill(retry);
     await page.locator('#status.error').waitFor();
-    assert.equal(await page.locator('.site-grid dd').count(), 0, 'failed day clears the previous counts');
+    await spinner.waitFor({state: 'hidden'});
+    assert.equal(await page.locator('#date').innerText(), lastGood.date);
+    assert.deepEqual(await page.locator('.site-grid dd').allTextContents(), lastGood.counts);
     api.interceptDay = null;
     await page.locator('#refresh').click();
     await expectDay(retry);
     assert.equal(reads(retry), 2);
 
     const pending = '2026-03-10';
+    const beforeRetry = await displayedCards();
     api.interceptDay = async (route, day) => {
         await route.fulfill({json: {...dayOverview(day, api.today), pending: true, anagramish_pending: true, anagramish: null}});
         return true;
     };
-    await picker.fill(pending);
-    await page.locator('#anagramish .empty').waitFor();
-    assert.equal(await page.locator('#shootingblanks dd').count(), 4);
+    await Promise.all([page.waitForResponse('**/api/overview?date=' + pending), picker.fill(pending)]);
+    await page.clock.runFor(100);
+    assert.deepEqual(await displayedCards(), beforeRetry, 'pending summaries keep both previous cards while waiting to retry');
+    assert.equal(await page.locator('#status').innerText(), '');
+    assert.ok(await spinner.isVisible());
     api.interceptDay = null;
     await Promise.all([page.waitForResponse('**/api/overview?date=' + pending), page.clock.fastForward(16000)]);
     await expectDay(pending);
+    await spinner.waitFor({state: 'hidden'});
     assert.equal(reads(pending), 2);
 
     api.today = '2026-04-02';
