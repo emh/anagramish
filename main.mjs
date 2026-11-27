@@ -100,6 +100,7 @@ const formatGameTime = () => `${formatElapsedTime(state.numSeconds)}${state.hard
 const formatShareDate = (dateKey) => dateKey.replace(/-/g, '.');
 const getShareSquare = (char) => ({start: '🟦', end: '🟧', misc: '⬜', normal: '⬜'})[getTileKind(state.pair, char)];
 
+const formatStyleRating = rating => rating === 0 ? '0/5' : '💅'.repeat(rating);
 const formatDifficultyRating = rating => '⭐'.repeat(rating ?? 0);
 
 const renderDifficultyRating = ({showWhiteStars = false} = {}) => {
@@ -115,7 +116,7 @@ const getShareText = () => [
     `#${state.puzzleNumber} in ${formatGameTime()}`,
     ...state.board.slice(1, -1).map((row) => row.map(getShareSquare).join('')),
     formatDifficultyRating(difficultyFromSolutions(state.solutionCount)),
-    '💅'.repeat(getStyleRating(state.board, state.pair))
+    formatStyleRating(getStyleRating(state.board, state.pair))
 ].filter(Boolean).join('\n');
 
 const copyShareText = async () => {
@@ -698,7 +699,7 @@ const renderFinish = (app) => {
     get('#mistakes').textContent = state.mistakes;
     get('#words').textContent = state.board.length - 2;
     const styleRating = getStyleRating(state.board, state.pair);
-    get('#style-rating').textContent = '💅'.repeat(styleRating);
+    get('#style-rating').textContent = formatStyleRating(styleRating);
     get('#style-rating').setAttribute('aria-label', `${styleRating} out of 5 for style`);
     const difficultyRating = renderDifficultyRating();
     if (difficultyRating) {

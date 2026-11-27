@@ -76,18 +76,18 @@ export async function run(page, baseURL = 'http://127.0.0.1:4173') {
         return route.fulfill({json: {pair: ['caulk', 'horse'], puzzleNumber: 73, solutionCount: 53770, difficulty: 1}});
     });
     await seed();
-    assert.equal(await page.locator('#style-rating').textContent(), '💅💅');
+    assert.equal(await page.locator('#style-rating').textContent(), '💅💅💅');
     await checkDifficulty(1);
     assert.equal(lookups, 0);
     assert.equal(await page.locator('.stats').getByText('Style:', {exact: true}).count(), 1);
-    assert.equal(await page.locator('#style-rating').getAttribute('aria-label'), '2 out of 5 for style');
+    assert.equal(await page.locator('#style-rating').getAttribute('aria-label'), '3 out of 5 for style');
     await page.getByRole('button', {name: 'Copy', exact: true}).click();
     const copied = await page.evaluate(() => window.copiedShare);
     assert.match(copied, /^Anagramish \d{4}\.\d{2}\.\d{2}\n#73 in 00:42\n/);
     assert.deepEqual(copied.split('\n').slice(2, -2), ['🟦🟦🟦🟦🟧', '🟧🟦🟦🟦🟧', '🟧🟧🟦🟦🟧', '🟧🟧🟦🟧🟧']);
     assert.equal(copied.split('\n').at(-2), '⭐');
     assert.doesNotMatch(copied, /\bdifficulty\b/i);
-    assert.equal(copied.split('\n').at(-1), '💅💅');
+    assert.equal(copied.split('\n').at(-1), '💅💅💅');
     await page.evaluate(() => {window.copiedShare = null;});
     await page.getByRole('button', {name: 'Share', exact: true}).click();
     assert.equal(await page.evaluate(() => window.copiedShare), copied);
@@ -105,12 +105,12 @@ export async function run(page, baseURL = 'http://127.0.0.1:4173') {
     await checkDifficulty(1);
     assert.equal(lookups, 1);
     assert.equal(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('history')))[0].solutionCount), 53770);
-    assert.equal(await page.locator('#style-rating').textContent(), '💅💅');
+    assert.equal(await page.locator('#style-rating').textContent(), '💅💅💅');
     await page.getByRole('button', {name: 'Copy', exact: true}).click();
     const hardShare = await page.evaluate(() => window.copiedShare);
     assert.match(hardShare, /#73 in 00:42 💪\n/);
     assert.equal(hardShare.split('\n').at(-2), '⭐');
-    assert.equal(hardShare.split('\n').at(-1), '💅💅');
+    assert.equal(hardShare.split('\n').at(-1), '💅💅💅');
     await seed({solutionCount: null});
     await checkDifficulty(1);
     assert.equal(lookups, 2);
@@ -134,12 +134,30 @@ export async function run(page, baseURL = 'http://127.0.0.1:4173') {
 
     await seed({words: ['lacks', 'hacks', 'shack', 'shake', 'share']});
     const longerScore = await page.locator('#style-rating').textContent();
+    assert.equal(longerScore, '💅');
     assert.equal(await page.locator('.board .cell').count(), 35);
     await page.getByRole('button', {name: 'Copy', exact: true}).click();
     const longerShare = await page.evaluate(() => window.copiedShare);
     assert.equal(longerShare.split('\n').at(-1), longerScore);
     assert.equal(longerShare.split('\n').at(-2), '⭐');
     assert.equal(longerShare.split('\n').length, 9);
+
+    for (const words of [['backs', 'hacks', 'shake', 'share'], ['lacks', 'backs', 'hacks', 'shake', 'share']]) {
+        await seed({words});
+        assert.equal(await page.locator('#style-rating').textContent(), '0/5');
+        assert.equal(await page.locator('#style-rating').getAttribute('aria-label'), '0 out of 5 for style');
+        await page.getByRole('button', {name: 'Copy', exact: true}).click();
+        assert.equal((await page.evaluate(() => window.copiedShare)).split('\n').at(-1), '0/5');
+    }
+
+    // A rated hard-mode pattern still receives its observed score in both modes.
+    for (const hard of [false, true]) {
+        await seed({hard, pair: ['bbbbb', 'ooooo'], words: ['bbbbo', 'bbboo', 'bbooo', 'boooo']});
+        assert.equal(await page.locator('#style-rating').textContent(), '💅💅💅💅💅');
+        await page.getByRole('button', {name: 'Copy', exact: true}).click();
+        assert.equal((await page.evaluate(() => window.copiedShare)).split('\n').at(-1), '💅💅💅💅💅');
+    }
+    await seed();
 
     // Complete a real practice ladder to exercise the live finish transition.
     await page.getByRole('button', {name: 'Home', exact: true}).click();
@@ -154,7 +172,7 @@ export async function run(page, baseURL = 'http://127.0.0.1:4173') {
     }
     await page.locator('#style-rating').waitFor();
     await checkDifficulty(1);
-    assert.equal(await page.locator('#style-rating').textContent(), '💅💅');
+    assert.equal(await page.locator('#style-rating').textContent(), '💅💅💅');
     assert.equal(await page.locator('#share').isVisible(), false);
     assert.equal(await page.locator('#copy').isVisible(), false);
 

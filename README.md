@@ -1,5 +1,15 @@
 # Anagramish
 
+## Style ratings
+
+Style uses the intermediate rows shown in the share. Any neutral/white tile gives 0; otherwise more than four rows gives 1. Valid hard-mode games cannot trigger either condition. The final screen and share show `0/5` for zero, and one to five 💅 otherwise.
+
+For four-row, five-column boards, `style-ratings.mjs` contains the rounded mean of the submitted ratings for each reviewed design. Left/right reflection, upside-down reversal, and exchanging start/end colors share a rating. Unrated designs retain the geometric fallback: exact color symmetry 5, symmetry after exchanging colors 4, connected color regions 3, otherwise 2.
+
+The November 27, 2026 snapshot in `scripts/data/style-ratings-2026-11-27.json` has 124 submissions covering 78 of the gallery's 651 distinct designs. These are submissions, not a count of distinct people; most designs have only one or two votes. The gallery displays its existing heuristic before voting, so the sample is not a blind or representative survey. There are no favourite-round submissions in this snapshot. Use observed ratings for the reviewed patterns without treating unreviewed patterns as negative votes or claiming predictive validation. The gallery's white/black tiles encode start/end letters; white in that gallery is not the neutral tile in the game.
+
+The snapshot contains only board patterns and aggregate counts, without rater identifiers. Run `node scripts/calibrate-style.mjs` after updating it, or `node scripts/calibrate-style.mjs --check` to verify the generated module. Only the small rating lookup is shipped to players.
+
 The frontend remains plain HTML, CSS, and JavaScript at the repository root. Production is served by GitHub Pages at `anagramish.com`.
 
 ## Backend and analytics milestone
