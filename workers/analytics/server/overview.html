@@ -16,9 +16,20 @@
   </nav>
   <header>
     <div><h1>Game analytics</h1><p class="subhead" id="date">Today · UTC</p></div>
-    <button type="button" class="primary" id="refresh">Refresh</button>
+    <div class="summary-controls">
+      <label for="summary-day">Summary date (UTC)</label>
+      <div class="summary-actions">
+        <div class="day-picker">
+          <button type="button" id="previous-day" aria-label="Previous day" title="Previous day">←</button>
+          <input id="summary-day" type="date" min="0001-01-01" required>
+          <button type="button" id="next-day" aria-label="Next day" title="Next day">→</button>
+        </div>
+        <button type="button" id="today">Today</button>
+        <button type="button" class="primary" id="refresh">Refresh</button>
+      </div>
+    </div>
   </header>
-  <p class="status" id="status" role="status">Loading today’s activity…</p>
+  <p class="status" id="status" role="status">Loading daily activity…</p>
   <div class="site-grid">
     <section aria-labelledby="anagramish-title">
       <div class="section-head"><h2 id="anagramish-title">Anagramish</h2><a class="detail-link" href="/anagramish" aria-label="View Anagramish report">View report →</a></div>
@@ -29,7 +40,7 @@
       <div id="shootingblanks"></div>
     </section>
   </div>
-  <p class="note">Game counts include daily and practice rounds. Visitors count distinct browsers. Summaries update about every five minutes.</p>
+  <p class="note">Game counts include daily and practice rounds. Visitors count distinct browsers. Today’s totals update about every five minutes. Past dates are cached until midnight UTC.</p>
   <section class="history" id="history" aria-labelledby="history-title">
     <div class="section-head">
       <h2 id="history-title">Last 14 complete days</h2>
@@ -66,6 +77,13 @@
 <script>
 const status = document.getElementById('status');
 const refresh = document.getElementById('refresh');
+const dateInput = document.getElementById('summary-day');
+const previousDay = document.getElementById('previous-day');
+const nextDay = document.getElementById('next-day');
+const todayButton = document.getElementById('today');
+const dayMs = 86400000;
+const historyEnvironment = document.documentElement.dataset.environment;
+const dayCacheKey = 'game-analytics:overview-days:v1:' + historyEnvironment;
 const formatter = new Intl.NumberFormat();
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
     timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
@@ -77,7 +95,76 @@ const metrics = [
     ['feedback', 'Feedback responses']
 ];
 let pendingTimer;
-let requestedToday;
+let selectedDay = null; // A null selection follows Today through UTC midnight.
+let observedToday;
+let displayedDay;
+let summaryRequest;
+let dayCache;
+
+const utcToday = () => new Date().toISOString().slice(0, 10);
+
+function validDay(day, today) {
+    if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day < dateInput.min || day > today) return false;
+    const at = Date.parse(day + 'T00:00:00Z');
+    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === day;
+}
+
+function shiftDay(day, delta) {
+    return new Date(Date.parse(day + 'T00:00:00Z') + delta * dayMs).toISOString().slice(0, 10);
+}
+
+function updateDateControls(day, today) {
+    dateInput.max = today;
+    dateInput.value = day;
+    previousDay.disabled = day === dateInput.min;
+    nextDay.disabled = todayButton.disabled = day === today;
+    const date = dateFormatter.format(new Date(day + 'T00:00:00Z'));
+    document.getElementById('date').textContent = (day === today ? 'Today · ' : '') + date + ' UTC';
+}
+
+function selectDay(day) {
+    const today = utcToday();
+    if (!validDay(day, today)) {
+        dateInput.value = selectedDay || today;
+        return;
+    }
+    const next = day === today ? null : day;
+    if (next === selectedDay) return;
+    selectedDay = next;
+    const url = new URL(location.href);
+    if (selectedDay) url.searchParams.set('date', selectedDay);
+    else url.searchParams.delete('date');
+    history.pushState(null, '', url);
+    load();
+}
+
+function loadLocation() {
+    const url = new URL(location.href);
+    const day = url.searchParams.get('date');
+    const today = utcToday();
+    selectedDay = validDay(day, today) && day < today ? day : null;
+    if (!selectedDay && day !== null) {
+        url.searchParams.delete('date');
+        history.replaceState(null, '', url);
+    }
+    load();
+}
+
+function completeSnapshot(data, day, today) {
+    return data?.date === day && data.today === today && !data.pending && !data.anagramish_pending && !data.shooting_pending &&
+        ['anagramish', 'shootingblanks'].every(site => metrics.every(([key]) =>
+            Number.isSafeInteger(data[site]?.[key]) && data[site][key] >= 0));
+}
+
+function savedDays(today) {
+    if (dayCache?.today === today) return dayCache;
+    dayCache = {today, entries: []};
+    try {
+        const stored = JSON.parse(localStorage.getItem(dayCacheKey));
+        if (stored?.today === today && Array.isArray(stored.entries)) dayCache.entries = stored.entries.slice(-31);
+    } catch {}
+    return dayCache;
+}
 
 function showSite(id, stats, pending) {
     const root = document.getElementById(id);
@@ -85,7 +172,7 @@ function showSite(id, stats, pending) {
     if (!stats) {
         const note = document.createElement('p');
         note.className = 'empty';
-        note.textContent = pending ? 'Waiting for today’s summary.' : 'Today’s totals are unavailable.';
+        note.textContent = pending ? 'Waiting for this day’s summary.' : 'Totals for this day are unavailable.';
         root.append(note);
         return;
     }
@@ -105,36 +192,54 @@ function showSite(id, stats, pending) {
 }
 
 async function load() {
-    requestedToday = new Date().toISOString().slice(0, 10);
-    const forDay = requestedToday;
+    const today = utcToday();
+    observedToday = today;
+    const historical = selectedDay !== null;
+    const day = selectedDay || today;
+    updateDateControls(day, today);
+    if (displayedDay !== day) {
+        document.getElementById('anagramish').replaceChildren();
+        document.getElementById('shootingblanks').replaceChildren();
+        displayedDay = day;
+    }
     clearTimeout(pendingTimer);
+    summaryRequest?.abort();
+    const request = new AbortController();
+    summaryRequest = request;
     refresh.disabled = true;
     status.className = 'status';
-    status.textContent = 'Loading today’s activity…';
+    status.textContent = 'Loading daily activity…';
     try {
-        const response = await fetch('/api/overview', {cache: 'no-store'});
-        if (!response.ok) throw new Error();
-        const data = await response.json();
-        if (forDay !== requestedToday) return;
-        const asOf = new Date(data.today + 'T00:00:00Z');
-        document.getElementById('date').textContent = 'Today · ' + dateFormatter.format(asOf) + ' UTC';
+        const cache = historical ? savedDays(today) : null;
+        let data = cache?.entries.find(entry => completeSnapshot(entry, day, today));
+        if (!data) {
+            const url = historical ? '/api/overview?date=' + day : '/api/overview';
+            const response = await fetch(url, {cache: 'no-store', signal: request.signal});
+            if (!response.ok) throw new Error();
+            data = await response.json();
+            if (request !== summaryRequest) return;
+            if (utcToday() !== today) { load(); return; }
+            if (historical && data.date !== day) throw new Error();
+            if (historical && completeSnapshot(data, day, today)) {
+                cache.entries.push({today, date: day, anagramish: data.anagramish, shootingblanks: data.shootingblanks});
+                cache.entries = cache.entries.slice(-31);
+                try { localStorage.setItem(dayCacheKey, JSON.stringify(cache)); } catch {}
+            }
+        }
         showSite('anagramish', data.anagramish, data.anagramish_pending);
         showSite('shootingblanks', data.shootingblanks, data.shooting_pending);
         status.textContent = '';
         if (data.pending) pendingTimer = setTimeout(load, 15000);
     } catch {
-        if (forDay !== requestedToday) return;
-        document.getElementById('date').textContent = 'Today · UTC';
+        if (request !== summaryRequest) return;
         showSite('anagramish', null, false);
         showSite('shootingblanks', null, false);
         status.className = 'status error';
-        status.textContent = 'Couldn’t load today’s activity. Use Refresh to try again.';
+        status.textContent = 'Couldn’t load this day’s activity. Use Refresh to try again.';
     } finally {
-        if (forDay === requestedToday) refresh.disabled = false;
+        if (request === summaryRequest) refresh.disabled = false;
     }
 }
-const dayMs = 86400000;
-const historyEnvironment = document.documentElement.dataset.environment;
 const historyKey = 'game-analytics:history:v1:' + historyEnvironment;
 const historyGames = [['anagramish', 'Anagramish'], ['shootingblanks', 'Shooting Blanks']];
 const historyMetrics = metrics.slice(0, 3);
@@ -324,7 +429,7 @@ historyLegend.addEventListener('click', event => {
 });
 
 async function loadHistory() {
-    if (requestedToday !== new Date().toISOString().slice(0, 10)) load();
+    if (observedToday !== utcToday()) load();
     if (loadingHistory) return;
     clearTimeout(historyTimer);
     const through = yesterdayUTC();
@@ -365,9 +470,14 @@ async function loadHistory() {
 }
 
 refresh.addEventListener('click', () => { load(); loadHistory(); });
+dateInput.addEventListener('change', () => selectDay(dateInput.value));
+previousDay.addEventListener('click', () => selectDay(shiftDay(selectedDay || utcToday(), -1)));
+nextDay.addEventListener('click', () => selectDay(shiftDay(selectedDay || utcToday(), 1)));
+todayButton.addEventListener('click', () => selectDay(utcToday()));
+window.addEventListener('popstate', loadLocation);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadHistory(); });
 window.addEventListener('pageshow', event => { if (event.persisted) loadHistory(); });
-load();
+loadLocation();
 loadHistory();
 </script>
 </body>

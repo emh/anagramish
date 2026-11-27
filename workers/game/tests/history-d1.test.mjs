@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import {Miniflare} from 'miniflare';
 import {unstable_splitSqlQuery as splitSql} from 'wrangler';
 import {dailyHistory} from '../../analytics/server/history.mjs';
+import {pastOverview} from '../../analytics/server/overview-day.mjs';
 import {summarize} from '../../analytics/server/daily-summary.mjs';
 import {migrate} from '../scripts/local.mjs';
 
@@ -132,4 +133,86 @@ test('simultaneous chart requests read the summaries once and a failed build can
     assert.ok(pair.some(history => history.days?.length === 14));
     assert.equal((await read()).days.length, 14);
     assert.equal(sourceReads, 1);
+});
+
+test('overview date route supports archived leap days, rejects invalid dates and retains the live Today report', async t => {
+    const {worker, db, shooting} = await fixture(t);
+    const base = 'https://analytics.test/api/overview';
+    const options = {headers: {'oai-authenticated-user-email': 'owner@example.test'}};
+    const old = '2020-02-29';
+    const request = query => worker.dispatchFetch(base + query, options);
+    assert.equal((await worker.dispatchFetch(base + '?date=' + old)).status, 403);
+    for (const invalid of ['', '2026-9-01', '2026-02-29', '2020-04-31', 'no-date', '9999-12-31']) {
+        assert.equal((await request('?date=' + invalid)).status, 400, invalid);
+    }
+
+    await addPart(db, 0, [event(old, 'visit', 'v1', 'a'), event(old, 'game_start', 'start:p', 'a', 'practice')], 'preview');
+    await addPart(db, 1, [event(old, 'visit', 'v2', 'a'), event(old, 'visit', 'v3', 'b'),
+        event(old, 'game_complete', 'complete:p', 'a', 'practice')], 'preview');
+    await addPart(db, 0, [event(old, 'visit', 'separate-environment', 'prod')], 'production');
+    await db.prepare('INSERT INTO feedback_daily_counts(environment,day,submissions) VALUES (?,?,?)').bind('preview', old, 4).run();
+    await shootingPart(shooting, old, 'visits', 0, {sources: [{players: ['s1', 's2']}, {players: ['s2']}]});
+    await shootingPart(shooting, old, 'games', 0, {games: [{starts: 3, solved: 1, revealed: 1}]});
+    await shootingPart(shooting, old, 'feedback', 0, {games: [{feedback: 1}, {feedback: 2}]});
+    const archived = await request('?date=' + old + '&environment=production');
+    assert.equal(archived.status, 200);
+    assert.equal(archived.headers.get('cache-control'), 'no-store');
+    const payload = await archived.json();
+    assert.equal(payload.date, old);
+    assert.equal(payload.today, new Date().toISOString().slice(0, 10));
+    assert.deepEqual(payload.anagramish, {visitors: 2, starts: 1, finishes: 1, feedback: 4});
+    assert.deepEqual(payload.shootingblanks, {visitors: 2, starts: 3, finishes: 2, feedback: 3});
+    const empty = await (await request('?date=2020-03-01')).json();
+    assert.deepEqual(empty.anagramish, {...zero, feedback: 0});
+    assert.deepEqual(empty.shootingblanks, {...zero, feedback: 0});
+    const today = await (await request('')).json();
+    const explicit = await (await request('?date=' + today.today)).json();
+    assert.equal(today.date, today.today);
+    assert.deepEqual(explicit, today);
+});
+
+test('previous-day cards reuse the chart snapshot, include feedback and refresh after UTC rollover', async t => {
+    const {env, db, shooting} = await fixture(t);
+    const day = '2027-01-01';
+    await addPart(db, 0, [event(day, 'visit', 'v1', 'first')]);
+    await shootingPart(shooting, day, 'visits', 0, {sources: [{players: ['s1']}]});
+    const snapshot = await dailyHistory(env, now);
+    const chartDay = snapshot.days.at(-1);
+    await addPart(db, 1, [event(day, 'visit', 'v2', 'late')]);
+    await shootingPart(shooting, day, 'visits', 1, {sources: [{players: ['s2']}]});
+    await db.prepare('INSERT INTO feedback_daily_counts(environment,day,submissions) VALUES (?,?,?)').bind('production', day, 3).run();
+    await shootingPart(shooting, day, 'feedback', 0, {games: [{feedback: 2}]});
+    const result = await pastOverview(env, day, now);
+    assert.deepEqual(result.anagramish, {...chartDay.anagramish, feedback: 3});
+    assert.deepEqual(result.shootingblanks, {...chartDay.shootingblanks, feedback: 2});
+
+    const reads = [];
+    const cacheOnly = {DB: {prepare(sql) { reads.push(sql); return db.prepare(sql); }}};
+    assert.deepEqual(await pastOverview(cacheOnly, day, now + 1), result);
+    assert.equal(reads.length, 1);
+    assert.match(reads[0], /analytics_overview_day_cache/i);
+    const nextMorning = now + dayMs;
+    const fresh = await pastOverview(env, day, nextMorning);
+    assert.equal(fresh.today, '2027-01-03');
+    assert.deepEqual(fresh.anagramish, {visitors: 2, starts: 0, finishes: 0, feedback: 3});
+    assert.deepEqual(fresh.shootingblanks, {visitors: 2, starts: 0, finishes: 0, feedback: 2});
+});
+
+test('a missing game or pending feedback backfill does not hide the available game or poison the day cache', async t => {
+    const {env, db, shooting} = await fixture(t);
+    const day = '2027-01-01';
+    await db.prepare('INSERT INTO feedback_daily_counts(environment,day,submissions) VALUES (?,?,?)').bind('production', day, 1).run();
+    const partial = await pastOverview({DB: db}, day, now);
+    assert.deepEqual(partial.anagramish, {...zero, feedback: 1});
+    assert.equal(partial.shootingblanks, null);
+
+    await shooting.prepare('UPDATE analytics_summary_state SET refreshed_at = ?').bind(now - dayMs).run();
+    await shooting.prepare("INSERT INTO analytics_dirty_parts(kind,part) VALUES ('feedback',0)").run();
+    const pending = await pastOverview(env, day, now);
+    assert.deepEqual(pending.anagramish, partial.anagramish);
+    assert.equal(pending.pending, true);
+    assert.equal(pending.shootingblanks, null);
+    await shootingPart(shooting, day, 'feedback', 0, {games: [{feedback: 2}]});
+    await shooting.prepare("DELETE FROM analytics_dirty_parts WHERE kind = 'feedback'").run();
+    assert.deepEqual((await pastOverview(env, day, now)).shootingblanks, {...zero, feedback: 2});
 });

@@ -21,6 +21,10 @@ export const historyCache = sqliteTable('analytics_history_cache', {
  environment:text('environment').primaryKey(), through:text('through'), payload:text('payload'),
  leaseToken:text('lease_token'), leaseUntil:integer('lease_until').notNull().default(0)
 });
+export const overviewDayCache = sqliteTable('analytics_overview_day_cache', {
+ environment:text('environment').notNull(), day:text('day').notNull(),
+ asOf:text('as_of').notNull(), payload:text('payload').notNull()
+}, t=>[primaryKey({columns:[t.environment,t.day]})]);
 
 export const feedback = sqliteTable('feedback', {
  id:text('id').primaryKey(),player:text('player').notNull(),createdAt:integer('created_at').notNull(),environment:text('environment').notNull(),

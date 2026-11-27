@@ -4,7 +4,7 @@ export const overviewEnvironment = env => env.AUTH_MODE === 'sites' ? 'preview' 
 
 // Count visitors and finished sessions across summary parts. Counting each
 // part separately would count a browser visiting twice on one day twice.
-const anagramishCounts = `
+export const anagramishCounts = `
     WITH facts AS MATERIALIZED (
         SELECT fact.value ->> '$.day' AS day, fact.value AS data
         FROM analytics_daily_summaries AS part, json_each(part.payload) AS fact
@@ -23,7 +23,7 @@ const anagramishCounts = `
     SELECT day, SUM(visitors) AS visitors, SUM(starts) AS starts, SUM(finishes) AS finishes
     FROM counts GROUP BY day`;
 
-const shootingCounts = `
+export const shootingCounts = `
     WITH facts AS MATERIALIZED (
         SELECT day, kind, payload FROM analytics_daily_summaries INDEXED BY analytics_summaries_day
         WHERE day BETWEEN ? AND ? AND kind IN ('visits', 'games')
@@ -39,20 +39,23 @@ const shootingCounts = `
     SELECT day, SUM(visitors) AS visitors, SUM(starts) AS starts, SUM(finishes) AS finishes
     FROM counts GROUP BY day`;
 
-async function summariesReady(env, environment, midnight) {
-    // A quiet game can be current with a checkpoint from a previous day.
-    // For busy games, a completed refresh since midnight also covers the
-    // previous day even if new writes from today are waiting for the next tick.
-    const [anagramish, shooting] = await Promise.all([
-        env.DB.prepare(`SELECT refreshed_at > 0 AND (cursor >= latest_rowid OR refreshed_at >= ?) AS ready
-            FROM analytics_summary_state WHERE environment = ?`).bind(midnight, environment).first(),
-        env.SHOOTING_DB.prepare(`SELECT initial_ready AND (
-                (refreshed_at >= ? AND next_refresh > 0)
-                OR NOT EXISTS (SELECT 1 FROM analytics_dirty_parts WHERE kind IN ('visits', 'games'))
-            ) AS ready FROM analytics_summary_state WHERE id = 1`).bind(midnight).first()
-    ]);
-    if (!anagramish || !shooting) throw new Error('Missing game summary checkpoint');
-    return anagramish.ready && shooting.ready;
+// A quiet game can be current with a checkpoint from a previous day. A completed
+// refresh since midnight also covers the previous day while new activity arrives.
+export async function anagramishReady(db, environment, midnight) {
+    const state = await db.prepare(`SELECT refreshed_at > 0 AND (cursor >= latest_rowid OR refreshed_at >= ?) AS ready
+        FROM analytics_summary_state WHERE environment = ?`).bind(midnight, environment).first();
+    if (!state) throw new Error('Missing Anagramish summary checkpoint');
+    return Boolean(state.ready);
+}
+
+export async function shootingReady(db, midnight, includeFeedback = false) {
+    const kinds = includeFeedback ? "'visits', 'games', 'feedback'" : "'visits', 'games'";
+    const state = await db.prepare(`SELECT initial_ready AND (
+            (refreshed_at >= ? AND next_refresh > 0)
+            OR NOT EXISTS (SELECT 1 FROM analytics_dirty_parts WHERE kind IN (${kinds}))
+        ) AS ready FROM analytics_summary_state WHERE id = 1`).bind(midnight).first();
+    if (!state) throw new Error('Missing Shooting Blanks summary checkpoint');
+    return Boolean(state.ready);
 }
 
 function metricsByDay(rows) {
@@ -85,7 +88,10 @@ export async function dailyHistory(env, now = Date.now()) {
 
     let published = false;
     try {
-        if (!await summariesReady(env, environment, midnight)) return {pending: true};
+        const [anagramishReadyNow, shootingReadyNow] = await Promise.all([
+            anagramishReady(db, environment, midnight), shootingReady(env.SHOOTING_DB, midnight)
+        ]);
+        if (!anagramishReadyNow || !shootingReadyNow) return {pending: true};
         const [anagramishRows, shootingRows] = await Promise.all([
             db.prepare(anagramishCounts).bind(environment, dates[0], through).all(),
             env.SHOOTING_DB.prepare(shootingCounts).bind(dates[0], through).all()

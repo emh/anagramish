@@ -43,6 +43,13 @@
       "when": 1795719346218,
       "tag": "0005_overview_history",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795746025007,
+      "tag": "0006_overview_day_cache",
+      "breakpoints": true
     }
   ]
 }

@@ -64,6 +64,20 @@ body.hub {
 .hub button { cursor: pointer; font-weight: 600; }
 .hub button.primary { color: white; border-color: #2459d3; background: #2459d3; }
 .hub button:disabled { cursor: default; opacity: .55; }
+.summary-controls { max-width: 100%; }
+.hub .summary-controls label { margin-bottom: 4px; color: #53627a; }
+.summary-actions, .day-picker { display: flex; align-items: center; }
+.summary-actions { flex-wrap: wrap; gap: 6px; }
+.day-picker { align-items: stretch; }
+.hub .day-picker button { padding-inline: 10px; }
+.day-picker button:first-child { border-radius: 7px 0 0 7px; }
+.day-picker button:last-child { border-radius: 0 7px 7px 0; }
+.day-picker input {
+    min-height: 40px; min-width: 0; padding: 6px 8px;
+    border: solid #b9c7dc; border-width: 1px 0; border-radius: 0;
+    background: white; color: #17243c; font: inherit; color-scheme: light;
+}
+.day-picker :focus-visible { position: relative; z-index: 1; }
 .hub section {
     min-width: 0;
     padding: 20px;
@@ -202,6 +216,7 @@ body.hub {
 .history-tooltip dd { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 760px) {
+    .hub .summary-actions button { padding-inline: 8px; font-size: 14px; }
     .hub main { padding: 22px 16px 40px; }
     .hub .site-grid { grid-template-columns: 1fr; }
     .hub .report-grid .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

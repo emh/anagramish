@@ -4,9 +4,10 @@ import dashboard from './dashboard.html';
 import overviewPage from './overview.html';
 import shootingPage from './shootingblanks.html';
 import stylesheet from './analytics.css';
-import {shootingOverview, shootingReport, shootingFeedback, refreshShootingSummaries} from './shooting-blanks.mjs';
+import {shootingReport, shootingFeedback, refreshShootingSummaries} from './shooting-blanks.mjs';
 import {cachedReport,refreshSummaries} from './summary-cache.mjs';
 import {dailyHistory, overviewEnvironment} from './history.mjs';
+import {liveOverview, pastOverview, validOverviewDate} from './overview-day.mjs';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const allowedKinds=new Set(['visit','game_start','game_play','game_complete','tutorial_start','tutorial_complete','tutorial_lesson_start','tutorial_lesson_complete','tutorial_exit']);
 const fields=['id','kind','player','occurredAt','day','environment','mode','puzzleDate','hard','seconds','mistakes','wordCount','resumed','source','medium','campaign','referrer','landing','country','region','device','experiment','variant'];
@@ -40,34 +41,13 @@ function asset(body, type = 'text/html') {
  }});
 }
 
-async function overview(env) {
+async function overview(url,env) {
  const now=Date.now();
- const [anagram, shooting]=await Promise.allSettled([
-  cachedReport(env, overviewEnvironment(env), 28, now),
-  shootingOverview(env.SHOOTING_DB, now)
- ]);
- // A game can be temporarily unavailable without hiding the other game's figures.
- const result={today:new Date(now).toISOString().slice(0,10),anagramish:null,shootingblanks:null,pending:false};
- for (const [site, report] of [['Anagramish', anagram], ['Shooting Blanks', shooting]]) {
-  if (report.status==='rejected') console.error(site+' overview unavailable',report.reason?.message);
- }
- if (anagram.status==='fulfilled') {
-  const data=anagram.value.today_overview;
-  result.anagramish_pending=!!anagram.value.pending;
-  result.pending=result.anagramish_pending;
-  if (data) result.anagramish={
-   visitors:data.visitors,starts:data.daily.starts+data.practice.starts,
-   finishes:data.daily.completions+data.practice.completions,feedback:data.feedback_count
-  };
- }
- if (shooting.status==='fulfilled' && shooting.value.pending) {
-  result.shooting_pending=true;
-  result.pending=true;
- } else if (shooting.status==='fulfilled') {
-  const {visitors,starts,finishes,feedback}=shooting.value;
-  result.shootingblanks={visitors,starts,finishes,feedback};
- }
- return json(result);
+ const today=new Date(now).toISOString().slice(0,10);
+ const dates=url.searchParams.getAll('date');
+ const date=dates[0]??today;
+ if(dates.length>1||!validOverviewDate(date,today))return json({error:'Choose a valid UTC date on or before today.'},400);
+ return json(date===today?await liveOverview(env,now):await pastOverview(env,date,now));
 }
 
 export default {
@@ -94,7 +74,7 @@ export default {
     ? dashboard.replace('<option value="production">','<option value="production" selected>') : dashboard);
    if(path==='/shootingblanks') return asset(shootingPage);
    if(path==='/assets/analytics.css') return asset(stylesheet,'text/css');
-   if(path==='/api/overview') return await overview(env);
+   if(path==='/api/overview') return await overview(url,env);
    if(path==='/api/history') {
     const data=await dailyHistory(env);
     return json(data,data.pending?202:200);

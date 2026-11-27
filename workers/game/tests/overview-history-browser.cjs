@@ -21,6 +21,140 @@ function history(through) {
     return {through, days, environment: 'production'};
 }
 
+function dayOverview(date, today) {
+    const day = Math.floor(Date.parse(date + 'T00:00:00Z') / 86400000) % 90;
+    return {date, today, pending: false,
+        anagramish: {visitors: day + 10, starts: day + 6, finishes: day + 2, feedback: day % 4},
+        shootingblanks: date === '2026-02-28' ? {visitors: 0, starts: 0, finishes: 0, feedback: 0}
+            : {visitors: day + 4, starts: day + 3, finishes: day + 1, feedback: day % 3}};
+}
+
+async function verifyDayPicker(setup) {
+    const {page, api} = await setup({touch: true});
+    const picker = page.locator('#summary-day');
+    const previous = page.locator('#previous-day'), next = page.locator('#next-day');
+    const chartDays = () => page.locator('#history-chart .history-day').evaluateAll(nodes => nodes.map(n => n.dataset.day));
+    const old = '2026-02-28', yesterday = '2026-03-31';
+    const reads = day => api.cardReads.filter(d => d === day).length;
+    async function expectDay(date) {
+        const data = dayOverview(date, api.today);
+        for (const game of games) {
+            const card = page.locator('#' + game);
+            await card.locator('dd').first().filter({hasText: new RegExp('^' + data[game].visitors + '$')}).waitFor();
+            assert.deepEqual(await card.locator('dt').allTextContents(), [...Object.values(metricNames), 'Feedback responses']);
+            assert.deepEqual(await card.locator('dd').allTextContents(), Object.values(data[game]).map(String));
+        }
+        assert.equal(await picker.inputValue(), date);
+        assert.equal(new URL(page.url()).searchParams.get('date'), date === api.today ? null : date);
+        const title = new Intl.DateTimeFormat('en-US', {timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'});
+        assert.ok((await page.locator('#date').innerText()).includes(title.format(new Date(date + 'T00:00:00Z'))));
+        assert.equal(await next.isDisabled(), date === api.today);
+    }
+
+    await page.goto(origin + '?date=' + old);
+    await expectDay(old);
+    await page.locator('.history-day').last().waitFor();
+    const chart = await chartDays();
+    assert.ok(old < chart[0], 'a deep link can open dates before the chart');
+    assert.deepEqual(api.cardReads, [old]);
+    assert.equal(await picker.getAttribute('max'), api.today);
+    await page.setViewportSize({width: 320, height: 780});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'date controls fit on mobile');
+    await page.locator('#refresh').click();
+    await next.click();
+    await expectDay('2026-03-01');
+    await previous.click();
+    await expectDay(old);
+    await page.reload();
+    await expectDay(old);
+    assert.equal(reads(old), 1, 'completed day is reused across refreshes, navigation and reload');
+
+    await picker.fill(yesterday);
+    await expectDay(yesterday);
+    await next.click();
+    await expectDay(api.today);
+    await page.goBack();
+    await expectDay(yesterday);
+    await page.goForward();
+    await expectDay(api.today);
+    assert.equal(reads(yesterday), 1);
+    assert.equal(await picker.getAttribute('max'), api.today);
+    assert.deepEqual(await chartDays(), chart);
+    assert.equal(api.historyReads, 1, 'day selection and card refresh leave the 14-day chart cached');
+
+    // A slow response for an earlier selection cannot replace the current cards.
+    let release;
+    const hold = new Promise(resolve => {release = resolve;});
+    api.interceptDay = async (route, day) => {
+        if (day !== '2026-03-06') return false;
+        await hold;
+        await route.fulfill({json: dayOverview(day, api.today)});
+        return true;
+    };
+    await Promise.all([page.waitForRequest('**/api/overview?date=2026-03-06'), picker.fill('2026-03-06')]);
+    await picker.fill('2026-03-07');
+    await expectDay('2026-03-07');
+    release();
+    await page.clock.runFor(100);
+    await expectDay('2026-03-07');
+
+    // A partly available day remains retryable even after a reload.
+    const partial = '2026-03-08';
+    api.interceptDay = async (route, day) => {
+        await route.fulfill({json: {...dayOverview(day, api.today), shootingblanks: null}});
+        return true;
+    };
+    await picker.fill(partial);
+    await page.locator('#shootingblanks .empty').waitFor();
+    assert.equal(await page.locator('#anagramish dd').count(), 4);
+    api.interceptDay = null;
+    await page.reload();
+    await expectDay(partial);
+    assert.equal(reads(partial), 2);
+
+    const retry = '2026-03-09';
+    api.interceptDay = async route => {
+        await route.fulfill({status: 503, json: {error: 'Unavailable'}});
+        return true;
+    };
+    await picker.fill(retry);
+    await page.locator('#status.error').waitFor();
+    assert.equal(await page.locator('.site-grid dd').count(), 0, 'failed day clears the previous counts');
+    api.interceptDay = null;
+    await page.locator('#refresh').click();
+    await expectDay(retry);
+    assert.equal(reads(retry), 2);
+
+    const pending = '2026-03-10';
+    api.interceptDay = async (route, day) => {
+        await route.fulfill({json: {...dayOverview(day, api.today), pending: true, anagramish_pending: true, anagramish: null}});
+        return true;
+    };
+    await picker.fill(pending);
+    await page.locator('#anagramish .empty').waitFor();
+    assert.equal(await page.locator('#shootingblanks dd').count(), 4);
+    api.interceptDay = null;
+    await Promise.all([page.waitForResponse('**/api/overview?date=' + pending), page.clock.fastForward(16000)]);
+    await expectDay(pending);
+    assert.equal(reads(pending), 2);
+
+    api.today = '2026-04-02';
+    api.data = history('2026-04-01');
+    await Promise.all([page.waitForResponse('**/api/overview?date=' + pending), page.clock.fastForward(6 * 60000)]);
+    await page.locator('#history-chart [data-day="2026-04-01"]').waitFor();
+    await expectDay(pending);
+    assert.equal(reads(pending), 3, 'historical cards refresh after their cached UTC day ends');
+    assert.equal(await picker.getAttribute('max'), api.today);
+    await page.locator('#today').click();
+    await expectDay(api.today);
+    for (const invalid of ['2026-04-03', '2026-02-30']) {
+        await page.goto(origin + '?date=' + invalid);
+        await expectDay(api.today);
+        assert.equal(reads(invalid), 0, 'a future or impossible deep link resolves to today');
+    }
+    await page.close();
+}
+
 async function verifyChart(page, expected) {
     const groups = page.locator('#history-chart .history-day');
     await groups.last().waitFor();
@@ -170,14 +304,16 @@ async function verifyControls(page, data) {
         if (disableStorage) await page.addInitScript(() => {
             Object.defineProperty(window, 'localStorage', {get() {throw new DOMException('Storage disabled', 'SecurityError');}});
         });
-        const api = {todayReads: 0, historyReads: 0, status: 200, data: history('2026-03-31')};
+        const api = {today: '2026-04-01', cardReads: [], historyReads: 0, status: 200, data: history('2026-03-31')};
         await page.route('**/*', async route => {
-            const {pathname} = new URL(route.request().url());
+            const {pathname, searchParams} = new URL(route.request().url());
             if (pathname === '/') return route.fulfill({contentType: 'text/html', body: html});
             if (pathname === '/assets/analytics.css') return route.fulfill({contentType: 'text/css', body: css});
             if (pathname === '/api/overview') {
-                const site = {visitors: ++api.todayReads, starts: 1, finishes: 0, feedback: 0};
-                return route.fulfill({json: {today: '2026-04-01', anagramish: site, shootingblanks: site}});
+                const day = searchParams.get('date') || api.today;
+                api.cardReads.push(day);
+                if (api.interceptDay && await api.interceptDay(route, day)) return;
+                return route.fulfill({json: dayOverview(day, api.today)});
             }
             if (pathname === '/api/history') {
                 ++api.historyReads;
@@ -217,6 +353,7 @@ async function verifyControls(page, data) {
         await verifyChart(page, api.data);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'mobile page fits viewport');
 
+        api.today = '2026-04-02';
         api.data = history('2026-04-01');
         await page.clock.fastForward(6 * 60000);
         await page.locator('#history-chart [data-day="2026-04-01"]').waitFor();
@@ -250,8 +387,9 @@ async function verifyControls(page, data) {
         await volatile.page.locator('#history-tooltip').waitFor({state: 'hidden'});
         await refresh(volatile.page);
         assert.equal(volatile.api.historyReads, 1, 'refresh reuses in-memory history when localStorage is unavailable');
+        await verifyDayPicker(setup);
         assert.deepEqual(errors, []);
-        console.log('Overview history passed: interactive legends, mouse/keyboard/touch popups, UTC weekdays, daily counts, and cache behavior.');
+        console.log('Overview passed: UTC day navigation, per-game counts, interactive stacks, and cache behavior.');
     } finally {
         await browser.close();
     }
