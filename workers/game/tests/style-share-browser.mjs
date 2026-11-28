@@ -147,7 +147,13 @@ export async function run(page, baseURL = 'http://127.0.0.1:4173') {
         assert.equal(await page.locator('#style-rating').textContent(), '0/5');
         assert.equal(await page.locator('#style-rating').getAttribute('aria-label'), '0 out of 5 for style');
         await page.getByRole('button', {name: 'Copy', exact: true}).click();
-        assert.equal((await page.evaluate(() => window.copiedShare)).split('\n').at(-1), '0/5');
+        const zeroStyleShare = await page.evaluate(() => window.copiedShare);
+        assert.doesNotMatch(zeroStyleShare, /0\/5|💅|\n$/u);
+        assert.equal(zeroStyleShare.split('\n').at(-1), '⭐');
+        assert.equal(zeroStyleShare.split('\n').length, words.length + 3);
+        await page.evaluate(() => {window.useNativeShare = true;});
+        await page.getByRole('button', {name: 'Share', exact: true}).click();
+        assert.equal(await page.evaluate(() => window.nativeShare), zeroStyleShare);
     }
 
     // A rated hard-mode pattern still receives its observed score in both modes.

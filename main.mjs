@@ -116,7 +116,7 @@ const getShareText = () => [
     `#${state.puzzleNumber} in ${formatGameTime()}`,
     ...state.board.slice(1, -1).map((row) => row.map(getShareSquare).join('')),
     formatDifficultyRating(difficultyFromSolutions(state.solutionCount)),
-    formatStyleRating(getStyleRating(state.board, state.pair))
+    '💅'.repeat(getStyleRating(state.board, state.pair))
 ].filter(Boolean).join('\n');
 
 const copyShareText = async () => {

@@ -2,7 +2,7 @@
 
 ## Style ratings
 
-Style uses the intermediate rows shown in the share. Any neutral/white tile gives 0; otherwise more than four rows gives 1. Valid hard-mode games cannot trigger either condition. The final screen and share show `0/5` for zero, and one to five 💅 otherwise.
+Style uses the intermediate rows shown in the share. Any neutral/white tile gives 0; otherwise more than four rows gives 1. Valid hard-mode games cannot trigger either condition. The final screen shows `0/5` for zero; shares omit the zero style rating entirely. Positive ratings appear as one to five 💅 in both places.
 
 For four-row, five-column boards, `style-ratings.mjs` contains the rounded mean of the submitted ratings for each reviewed design. Left/right reflection, upside-down reversal, and exchanging start/end colors share a rating. Unrated designs retain the geometric fallback: exact color symmetry 5, symmetry after exchanging colors 4, connected color regions 3, otherwise 2.
 
