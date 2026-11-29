@@ -97,7 +97,7 @@ body.hub {
     background: white;
 }
 .hub .site-grid, .hub .report-grid { display: grid; gap: 18px; }
-.hub .site-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hub .site-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); }
 .hub .section-head { min-height: 26px; margin-bottom: 16px; }
 .hub .detail-link { font-size: 14px; font-weight: 600; text-underline-offset: 3px; }
 .hub .metrics { display: grid; gap: 12px; }
@@ -152,6 +152,10 @@ body.hub {
 .history .game-key { background-color: #647389; }
 .history .patterned, .history-bar[data-game="shootingblanks"] span {
     background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgb(255 255 255 / 55%) 3px 4px);
+}
+.history .dotted, .history-bar[data-game="triplecross"] span {
+    background-image: radial-gradient(rgb(255 255 255 / 75%) 1px, transparent 1px);
+    background-size: 4px 4px;
 }
 .history-chart {
     --plot-height: 176px;

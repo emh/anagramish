@@ -13,6 +13,7 @@
     <a href="/" aria-current="page">Overview</a>
     <a href="/anagramish">Anagramish</a>
     <a href="/shootingblanks">Shooting Blanks</a>
+    <a href="/triplecross">Triple Cross</a>
   </nav>
   <header class="summary-header">
     <div><h1>Game analytics</h1><p class="subhead" id="date">Today · UTC</p></div>
@@ -40,6 +41,10 @@
       <div class="section-head"><h2 id="shootingblanks-title">Shooting Blanks</h2><a class="detail-link" href="/shootingblanks" aria-label="View Shooting Blanks report">View report →</a></div>
       <div id="shootingblanks"></div>
     </section>
+    <section aria-labelledby="triplecross-title">
+      <div class="section-head"><h2 id="triplecross-title">Triple Cross</h2><a class="detail-link" id="triple-link" href="/triplecross" aria-label="View Triple Cross report">View report →</a></div>
+      <div id="triplecross"></div>
+    </section>
   </div>
   <p class="note">Game counts include daily and practice rounds. Visitors count distinct browsers. Today’s totals update about every five minutes. Past dates are cached until midnight UTC.</p>
   <section class="history" id="history" aria-labelledby="history-title">
@@ -55,9 +60,10 @@
           <li><button type="button" data-series="starts" aria-pressed="true" aria-controls="history-chart"><i data-metric="starts"></i>Games started</button></li>
           <li><button type="button" data-series="finishes" aria-pressed="true" aria-controls="history-chart"><i data-metric="finishes"></i>Games finished</button></li>
         </ul>
-        <ul aria-label="Bars in each pair">
+        <ul aria-label="Games in each day">
           <li><button type="button" data-series="anagramish" aria-pressed="true" aria-controls="history-chart"><i class="game-key"></i>Anagramish</button></li>
           <li><button type="button" data-series="shootingblanks" aria-pressed="true" aria-controls="history-chart"><i class="game-key patterned"></i>Shooting Blanks</button></li>
+          <li><button type="button" data-series="triplecross" aria-pressed="true" aria-controls="history-chart"><i class="game-key dotted"></i>Triple Cross</button></li>
         </ul>
       </div>
       <div class="history-chart" id="history-chart" role="group" aria-label="Daily counts by game"></div>
@@ -85,7 +91,7 @@ const nextDay = document.getElementById('next-day');
 const todayButton = document.getElementById('today');
 const dayMs = 86400000;
 const historyEnvironment = document.documentElement.dataset.environment;
-const dayCacheKey = 'game-analytics:overview-days:v1:' + historyEnvironment;
+const dayCacheKey = 'game-analytics:overview-days:v2:' + historyEnvironment;
 const formatter = new Intl.NumberFormat();
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
     timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
@@ -96,6 +102,8 @@ const metrics = [
     ['finishes', 'Games finished'],
     ['feedback', 'Feedback responses']
 ];
+const tripleMetrics = [...metrics.slice(0, 3), ['visits', 'Page loads']];
+const siteMetrics = id => id === 'triplecross' ? tripleMetrics : metrics;
 let pendingTimer;
 let selectedDay = null; // A null selection follows Today through UTC midnight.
 let observedToday;
@@ -157,7 +165,7 @@ function loadLocation() {
 
 function completeSnapshot(data, day, today) {
     return data?.date === day && data.today === today && !data.pending && !data.anagramish_pending && !data.shooting_pending &&
-        ['anagramish', 'shootingblanks'].every(site => metrics.every(([key]) =>
+        ['anagramish', 'shootingblanks', 'triplecross'].every(site => siteMetrics(site).every(([key]) =>
             Number.isSafeInteger(data[site]?.[key]) && data[site][key] >= 0));
 }
 
@@ -183,7 +191,7 @@ function showSite(id, stats, pending) {
     }
     const list = document.createElement('dl');
     list.className = 'metrics';
-    for (const [key, label] of metrics) {
+    for (const [key, label] of siteMetrics(id)) {
         const item = document.createElement('div');
         item.className = 'metric';
         const name = document.createElement('dt');
@@ -224,7 +232,7 @@ async function load() {
             if (utcToday() !== today) { load(); return; }
             if (historical && data.date !== day) throw new Error();
             if (historical && completeSnapshot(data, day, today)) {
-                cache.entries.push({today, date: day, anagramish: data.anagramish, shootingblanks: data.shootingblanks});
+                cache.entries.push({today, date: day, anagramish: data.anagramish, shootingblanks: data.shootingblanks, triplecross: data.triplecross});
                 cache.entries = cache.entries.slice(-31);
                 try { localStorage.setItem(dayCacheKey, JSON.stringify(cache)); } catch {}
             }
@@ -232,12 +240,14 @@ async function load() {
         if (data.pending) {
             pendingTimer = setTimeout(load, 15000);
             if (displayedDay) return;
-        } else if (!data.anagramish && !data.shootingblanks) {
+        } else if (!data.anagramish && !data.shootingblanks && !data.triplecross) {
             throw new Error();
         }
         showSite('anagramish', data.anagramish, data.anagramish_pending);
         showSite('shootingblanks', data.shootingblanks, data.shooting_pending);
-        if (data.anagramish || data.shootingblanks) displayedDay = day;
+        showSite('triplecross', data.triplecross, false);
+        document.getElementById('triple-link').href = historical ? '/triplecross?date=' + day : '/triplecross';
+        if (data.anagramish || data.shootingblanks || data.triplecross) displayedDay = day;
         showDate(day, today);
     } catch {
         if (request !== summaryRequest) return;
@@ -250,8 +260,8 @@ async function load() {
         }
     }
 }
-const historyKey = 'game-analytics:history:v1:' + historyEnvironment;
-const historyGames = [['anagramish', 'Anagramish'], ['shootingblanks', 'Shooting Blanks']];
+const historyKey = 'game-analytics:history:v2:' + historyEnvironment;
+const historyGames = [['anagramish', 'Anagramish'], ['shootingblanks', 'Shooting Blanks'], ['triplecross', 'Triple Cross']];
 const historyMetrics = metrics.slice(0, 3);
 const historyDate = new Intl.DateTimeFormat(undefined, {timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric'});
 const shortDate = new Intl.DateTimeFormat(undefined, {timeZone: 'UTC', month: 'numeric', day: 'numeric'});
@@ -273,7 +283,7 @@ function validHistory(data, through) {
         data.through !== through || !Array.isArray(data.days) || data.days.length !== 14) return false;
     const first = Date.parse(through + 'T00:00:00Z') - 13 * dayMs;
     return data.days.every((row, i) => row?.day === new Date(first + i * dayMs).toISOString().slice(0, 10) &&
-        historyGames.every(([game]) => historyMetrics.every(([key]) =>
+        historyGames.every(([game]) => (game === 'triplecross' && row[game] === null) || historyMetrics.every(([key]) =>
             Number.isSafeInteger(row[game]?.[key]) && row[game][key] >= 0)));
 }
 
@@ -371,7 +381,7 @@ function renderHistoryChart() {
     document.getElementById('history-empty').hidden = !chart.hidden;
     if (chart.hidden) return;
     const totals = historyData.days.flatMap(row => games.map(([game]) =>
-        metrics.reduce((total, [key]) => total + row[game][key], 0)));
+        metrics.reduce((total, [key]) => total + (row[game]?.[key] ?? 0), 0)));
     const peak = Math.max(2, ...totals);
     const unit = 10 ** Math.floor(Math.log10(peak / 2));
     const maximum = 2 * unit * Math.ceil(peak / (2 * unit));
@@ -387,6 +397,7 @@ function renderHistoryChart() {
         day.dataset.day = row.day;
         const plot = chartElement('div', 'history-plot');
         for (const [game, label] of games) {
+            if (!row[game]) continue;
             const bar = chartElement('button', 'history-bar');
             bar.type = 'button';
             bar.dataset.game = game;
@@ -420,14 +431,14 @@ function renderHistory(data) {
             const dateHeader = chartElement('th', '', row.day);
             dateHeader.scope = 'row';
             tr.append(dateHeader, chartElement('td', 'text-cell', label));
-            for (const [key] of historyMetrics) tr.append(chartElement('td', '', formatter.format(row[game][key])));
+            for (const [key] of historyMetrics) tr.append(chartElement('td', '', row[game] ? formatter.format(row[game][key]) : '—'));
             table.append(tr);
         }
     }
     const first = new Date(data.days[0].day + 'T00:00:00Z');
     const last = new Date(data.through + 'T00:00:00Z');
     historyRange.textContent = historyDate.formatRange(first, last) + ' · UTC';
-    historyStatus.textContent = '';
+    historyStatus.textContent = data.days.some(row => !row.triplecross) ? 'Triple Cross counts are unavailable.' : '';
     historyResults.hidden = false;
 }
 
@@ -445,7 +456,7 @@ async function loadHistory() {
     const through = yesterdayUTC();
     loadingHistory = true;
     try {
-        if (historyData?.through === through) return;
+        if (historyData?.through === through && historyData.days.every(row => row.triplecross)) return;
         closeBarPopup();
         historyResults.hidden = true;
         historyRange.textContent = '';
@@ -467,7 +478,9 @@ async function loadHistory() {
         if (yesterdayUTC() !== through) return;
         if (!validHistory(data, through)) throw new Error();
         renderHistory(data);
-        try { localStorage.setItem(historyKey, JSON.stringify(data)); } catch {}
+        if (data.days.every(row => row.triplecross)) {
+            try { localStorage.setItem(historyKey, JSON.stringify(data)); } catch {}
+        }
     } catch {
         historyStatus.className = 'status error';
         historyStatus.textContent = 'Couldn’t load daily counts. Use Refresh to try again, or wait a minute.';
@@ -489,6 +502,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) load
 window.addEventListener('pageshow', event => { if (event.persisted) loadHistory(); });
 showSite('anagramish', null, true);
 showSite('shootingblanks', null, true);
+showSite('triplecross', null, true);
 loadLocation();
 loadHistory();
 </script>

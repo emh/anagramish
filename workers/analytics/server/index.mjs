@@ -2,6 +2,8 @@ import {ingestFeedback,feedbackPage} from './feedback.mjs';
 import {authorized} from './access.mjs';
 import dashboard from './dashboard.html';
 import overviewPage from './overview.html';
+import triplePage from './triplecross.html';
+import {tripleCounts, tripleReport, quietDay} from './triple-cross.mjs';
 import shootingPage from './shootingblanks.html';
 import stylesheet from './analytics.css';
 import {shootingReport, shootingFeedback, refreshShootingSummaries} from './shooting-blanks.mjs';
@@ -41,13 +43,23 @@ function asset(body, type = 'text/html') {
  }});
 }
 
+async function overviewCounts(db, first, last) {
+ if (!db) return null;
+ try { return await tripleCounts(db, first, last); }
+ catch (error) { console.error('Triple Cross overview unavailable', error.message); return null; }
+}
+
 async function overview(url,env) {
  const now=Date.now();
  const today=new Date(now).toISOString().slice(0,10);
  const dates=url.searchParams.getAll('date');
  const date=dates[0]??today;
  if(dates.length>1||!validOverviewDate(date,today))return json({error:'Choose a valid UTC date on or before today.'},400);
- return json(date===today?await liveOverview(env,now):await pastOverview(env,date,now));
+ const [base, counts] = await Promise.all([
+  date===today ? liveOverview(env,now) : pastOverview(env,date,now),
+  overviewCounts(env.TRIPLECROSS_DB, date, date)
+ ]);
+ return json({...base, triplecross: counts ? counts.get(date) ?? quietDay : null});
 }
 
 export default {
@@ -72,12 +84,22 @@ export default {
    if(path==='/') return asset(overviewPage.replace('__ANALYTICS_ENVIRONMENT__',overviewEnvironment(env)));
    if(path==='/anagramish') return asset(env.AUTH_MODE==='access'
     ? dashboard.replace('<option value="production">','<option value="production" selected>') : dashboard);
+   if(path==='/triplecross') return asset(triplePage);
+   if(path==='/api/triplecross') {
+    const today=new Date().toISOString().slice(0,10);
+    const dates=url.searchParams.getAll('date'), day=dates[0]??today;
+    if(dates.length>1||!validOverviewDate(day,today)) return json({error:'Choose a valid UTC date on or before today.'},400);
+    if(!env.TRIPLECROSS_DB) return json({error:'Triple Cross data is unavailable.'},503);
+    return json(await tripleReport(env.TRIPLECROSS_DB,day));
+   }
    if(path==='/shootingblanks') return asset(shootingPage);
    if(path==='/assets/analytics.css') return asset(stylesheet,'text/css');
    if(path==='/api/overview') return await overview(url,env);
    if(path==='/api/history') {
     const data=await dailyHistory(env);
-    return json(data,data.pending?202:200);
+    if(data.pending) return json(data,202);
+    const counts=await overviewCounts(env.TRIPLECROSS_DB,data.days[0].day,data.through);
+    return json({...data, days:data.days.map(row=>({...row,triplecross:counts ? counts.get(row.day) ?? quietDay : null}))});
    }
    if(path==='/api/shootingblanks'||path==='/api/shootingblanks/feedback') {
     const days=Number(url.searchParams.get('days')??1);

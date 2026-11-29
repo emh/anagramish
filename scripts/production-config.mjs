@@ -31,6 +31,8 @@ const game = await database('anagramish-game-production');
 const analytics = await database('anagramish-analytics-production');
 const shooting = databases.find(db => db.name === 'shooting-blanks');
 if (!shooting) throw new Error('The Shooting Blanks production database was not found.');
+const triple = databases.find(db => db.name === 'triple-cross');
+if (!triple) throw new Error('The Triple Cross production database was not found.');
 const base = {main:'dist/server/index.js', compatibility_date:'2026-08-01', workers_dev:true, preview_urls:false};
 const binding = db => [{binding:'DB',database_name:db.name,database_id:db.uuid,migrations_dir:'drizzle'}];
 await writeFile('workers/game/wrangler.production.json', JSON.stringify({
@@ -43,7 +45,8 @@ await writeFile('workers/game/wrangler.production.json', JSON.stringify({
 await writeFile('workers/analytics/wrangler.production.json', JSON.stringify({
     ...base, name:'analytics', d1_databases:[
         ...binding(analytics),
-        {binding:'SHOOTING_DB', database_name:shooting.name, database_id:shooting.uuid}
+        {binding:'SHOOTING_DB', database_name:shooting.name, database_id:shooting.uuid},
+        {binding:'TRIPLECROSS_DB', database_name:triple.name, database_id:triple.uuid}
     ],
     triggers:{crons:['*/5 * * * *']},
     vars:{AUTH_MODE:'access', ADMIN_EMAIL:(process.env.ANALYTICS_ADMIN_EMAIL || '').trim(),ACCESS_ISSUER:(process.env.CF_ACCESS_ISSUER || '').trim(),ACCESS_AUD:(process.env.CF_ACCESS_AUD || '').trim()}

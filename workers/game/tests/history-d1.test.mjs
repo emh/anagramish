@@ -111,7 +111,7 @@ test('only the owner can read history and an unfinished backfill never becomes a
     assert.equal(response.headers.get('cache-control'), 'no-store');
     const data = await response.json();
     assert.equal(data.environment, 'preview');
-    assert.deepEqual(data.days.at(-1), {day: yesterday, anagramish: {visitors: 1, starts: 0, finishes: 0}, shootingblanks: zero});
+    assert.deepEqual(data.days.at(-1), {day: yesterday, anagramish: {visitors: 1, starts: 0, finishes: 0}, shootingblanks: zero, triplecross: null});
 });
 
 test('simultaneous chart requests read the summaries once and a failed build can retry', async t => {

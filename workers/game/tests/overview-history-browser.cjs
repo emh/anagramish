@@ -5,10 +5,10 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 const start = '2026-04-01T23:55:00Z';
 const origin = 'http://analytics.test/';
-const cacheKey = 'game-analytics:history:v1:production';
-const games = ['anagramish', 'shootingblanks'];
+const cacheKey = 'game-analytics:history:v2:production';
+const games = ['anagramish', 'shootingblanks', 'triplecross'];
 const metrics = ['visitors', 'starts', 'finishes'];
-const siteNames = {anagramish: 'Anagramish', shootingblanks: 'Shooting Blanks'};
+const siteNames = {anagramish: 'Anagramish', shootingblanks: 'Shooting Blanks', triplecross: 'Triple Cross'};
 const metricNames = {visitors: 'Visitors', starts: 'Games started', finishes: 'Games finished'};
 
 function history(through) {
@@ -16,6 +16,7 @@ function history(through) {
     const days = Array.from({length: 14}, (_, i) => ({
         day: new Date(end - (13 - i) * 86400000).toISOString().slice(0, 10),
         anagramish: {visitors: i + 4, starts: i + 2, finishes: i + 1},
+        triplecross: {visitors: i, starts: i + 1, finishes: i},
         shootingblanks: {visitors: 2 * i, starts: i, finishes: Math.floor(i / 2)}
     }));
     return {through, days, environment: 'production'};
@@ -25,6 +26,7 @@ function dayOverview(date, today) {
     const day = Math.floor(Date.parse(date + 'T00:00:00Z') / 86400000) % 90;
     return {date, today, pending: false,
         anagramish: {visitors: day + 10, starts: day + 6, finishes: day + 2, feedback: day % 4},
+        triplecross: {visitors: day, starts: day + 1, finishes: day, visits: day + 2},
         shootingblanks: date === '2026-02-28' ? {visitors: 0, starts: 0, finishes: 0, feedback: 0}
             : {visitors: day + 4, starts: day + 3, finishes: day + 1, feedback: day % 3}};
 }
@@ -42,7 +44,7 @@ async function verifyDayPicker(setup) {
         for (const game of games) {
             const card = page.locator('#' + game);
             await card.locator('dd').first().filter({hasText: new RegExp('^' + data[game].visitors + '$')}).waitFor();
-            assert.deepEqual(await card.locator('dt').allTextContents(), [...Object.values(metricNames), 'Feedback responses']);
+            assert.deepEqual(await card.locator('dt').allTextContents(), [...Object.values(metricNames), game === 'triplecross' ? 'Page loads' : 'Feedback responses']);
             assert.deepEqual(await card.locator('dd').allTextContents(), Object.values(data[game]).map(String));
         }
         assert.equal(await picker.inputValue(), date);
@@ -57,7 +59,7 @@ async function verifyDayPicker(setup) {
     await page.goto(origin + '?date=' + old);
     await spinner.waitFor();
     assert.equal(await page.locator('#status').innerText(), '');
-    assert.equal(await page.locator('.site-grid dd').count(), 8, 'first load reserves space for every metric');
+    assert.equal(await page.locator('.site-grid dd').count(), 12, 'first load reserves space for every metric');
     api.interceptDay = null;
     firstLoad.resolve();
     await expectDay(old);
@@ -195,8 +197,8 @@ async function verifyChart(page, expected) {
     const groups = page.locator('#history-chart .history-day');
     await groups.last().waitFor();
     assert.deepEqual(await groups.evaluateAll(days => days.map(day => day.dataset.day)), expected.days.map(d => d.day));
-    assert.equal(await groups.locator('.history-bar').count(), 28);
-    assert.equal(await groups.locator('.history-bar [data-metric]').count(), 84);
+    assert.equal(await groups.locator('.history-bar').count(), 42);
+    assert.equal(await groups.locator('.history-bar [data-metric]').count(), 126);
     const labels = await groups.locator('time').evaluateAll(nodes => nodes.map(time => {
         const date = time.firstElementChild, weekday = time.querySelector('.history-weekday');
         if (!date || !weekday) throw new Error('Missing chart date or weekday');
@@ -295,7 +297,7 @@ async function verifyControls(page, data) {
         await button.click();
         assert.equal(await button.getAttribute('aria-pressed'), 'false');
         assert.equal(await chart.locator(`.history-bar[data-game="${game}"]:visible`).count(), 0);
-        assert.equal(await chart.locator('.history-bar:visible').count(), 14);
+        assert.equal(await chart.locator('.history-bar:visible').count(), 28);
         await button.press('Space');
         assert.equal(await button.getAttribute('aria-pressed'), 'true');
     }
@@ -317,7 +319,7 @@ async function verifyControls(page, data) {
         for (const name of names) await toggle(name).click();
         await page.locator('#history-empty').waitFor();
         assert.equal(await chart.isVisible(), false);
-        assert.equal(await page.locator('#history-table tbody tr:visible').count(), 28, 'complete table remains available');
+        assert.equal(await page.locator('#history-table tbody tr:visible').count(), 42, 'complete table remains available');
         for (const name of names) await toggle(name).click();
         await chart.waitFor();
     }

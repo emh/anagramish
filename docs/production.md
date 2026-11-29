@@ -6,7 +6,7 @@ The browser stores a signed anonymous player token on `anagramish.com` and sends
 
 ## Shared game dashboard
 
-Open [Game analytics](https://analytics.emh.workers.dev/) for today's distinct visitors, games started, games finished and feedback submissions. Use the date picker or arrows to compare both games on an earlier UTC day. The selected date is included in the URL. Both games include daily and practice rounds. The same browser can appear on both sites.
+Open [Game analytics](https://analytics.emh.workers.dev/) for today's distinct visitors, games started, games finished and feedback submissions. Use the date picker or arrows to compare the games on an earlier UTC day. The selected date is included in the URL. All three games include daily and practice rounds. The same browser can appear on both sites.
 
 The chart compares the last 14 complete UTC days. Each date has one stack per game with separate counts for visitors, starts and finishes. A game started before midnight and finished after midnight contributes to two different dates.
 
@@ -14,7 +14,7 @@ On the first chart request each UTC day, the Worker builds a shared snapshot fro
 
 The date picker controls the summary cards. Completed-day cards use stored daily counts, including feedback, and the Worker caches the result until the next UTC day. The browser also caches recently viewed days. Selecting Today returns to the current five-minute summaries.
 
-[Anagramish](https://analytics.emh.workers.dev/anagramish) retains the existing report, filters, exports and feedback. The shared Worker uses the original `anagramish-analytics-production` database and ingestion secret. [Shooting Blanks](https://analytics.emh.workers.dev/shootingblanks) reads its own production D1 via the `SHOOTING_DB` binding. Its schema is deployed from the Shooting Blanks repository. Both games' reports, comments and JSON endpoints require the same owner login.
+[Anagramish](https://analytics.emh.workers.dev/anagramish) retains the existing report, filters, exports and feedback. The shared Worker uses the original `anagramish-analytics-production` database and ingestion secret. [Shooting Blanks](https://analytics.emh.workers.dev/shootingblanks) reads its own production D1 via the `SHOOTING_DB` binding. Its schema is deployed from the Shooting Blanks repository. [Triple Cross](https://analytics.emh.workers.dev/triplecross) reads daily and practice rounds directly from the `triple-cross` production D1 database via `TRIPLECROSS_DB`. Its report groups starts and completions by activity date and puzzle, with averages over completed rounds. The dashboard pages and JSON endpoints require the same owner login.
 
 ### Shooting Blanks summary cache
 
