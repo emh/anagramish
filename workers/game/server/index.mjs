@@ -1,5 +1,5 @@
 import {saveFeedback} from './feedback.mjs';
-import {signPlayer,verifyPlayer} from './player-token.mjs';
+import {signPlayer,verifyPlayer,signGuessToken,verifyGuessToken} from './player-token.mjs';
 import {pairCount,puzzle,practicePuzzle,savedPuzzle,checkLadder} from './game.mjs';
 import {TUTORIAL_EXPERIMENT,tutorialVariant} from '../../../tutorial-experiment.mjs';
 
@@ -84,27 +84,49 @@ async function api(request,env,ctx) {
  }
  if(url.pathname==='/api/start') {
   if(!uuid(input.id)||!['daily','practice'].includes(input.mode)||typeof input.hard!=='boolean')return reply({error:'Invalid game.'},400);
-  const existing=await env.DB.prepare('SELECT * FROM sessions WHERE id=?').bind(input.id).first();
-  if(existing) {
+  const startReply=async p=>{
+   const guessToken=env.PLAYER_SIGNING_KEY
+    ? await signGuessToken(player,input.id,p.pair,input.hard,env.PLAYER_SIGNING_KEY)
+    : undefined;
+   return reply({id:input.id,...p,guessToken});
+  };
+  const session=env.DB.prepare('SELECT * FROM sessions WHERE id=?').bind(input.id);
+  const resume=async existing=>{
    if(existing.player!==player)return reply({error:'This game belongs to another browser. Start again.'},403);
    if(existing.mode!==input.mode||existing.hard!==Number(input.hard)||existing.date!==(input.mode==='daily'?input.date:null))return reply({error:'Game settings changed. Start again.'},409);
    await enqueue(env.DB,event(env,player,'game_play',`play:${existing.id}:${new Date().toISOString().slice(0,10)}`,{mode:existing.mode,puzzleDate:existing.date,hard:existing.hard,...attribution(request,input.attribution)})).run();
    ctx.waitUntil(flush(env).catch(error=>console.error('Analytics delivery deferred',error.message)));
-   return reply({id:existing.id,...savedPuzzle(JSON.parse(existing.pair),existing.puzzle_number)});
-  }
+   return startReply(savedPuzzle(JSON.parse(existing.pair),existing.puzzle_number));
+  };
+  const existing=await session.first();
+  if(existing)return resume(existing);
   const p=input.mode==='daily'?puzzle(input.date):practicePuzzle(input.savedPair);
   const resumed=!!input.resumed;
   const e=event(env,player,'game_start',`start:${input.id}`,{mode:input.mode,puzzleDate:input.mode==='daily'?input.date:null,hard:Number(input.hard),resumed:Number(resumed),...attribution(request,input.attribution)});
-  await env.DB.batch([
-   env.DB.prepare('INSERT OR IGNORE INTO sessions (id,player,mode,date,hard,pair,puzzle_number,started_at,resumed) VALUES (?,?,?,?,?,?,?,?,?)').bind(input.id,player,input.mode,input.mode==='daily'?input.date:null,Number(input.hard),JSON.stringify(p.pair),p.puzzleNumber,Date.now(),Number(resumed)),enqueue(env.DB,e),enqueue(env.DB,{...e,id:`play:${input.id}:${e.day}`,kind:'game_play'})
-  ]);
-  ctx.waitUntil(flush(env).catch(error=>console.error('Analytics delivery deferred',error.message)));return reply({id:input.id,...p});
+  try {
+   await env.DB.batch([
+    env.DB.prepare('INSERT INTO sessions (id,player,mode,date,hard,pair,puzzle_number,started_at,resumed) VALUES (?,?,?,?,?,?,?,?,?)').bind(input.id,player,input.mode,input.mode==='daily'?input.date:null,Number(input.hard),JSON.stringify(p.pair),p.puzzleNumber,Date.now(),Number(resumed)),enqueue(env.DB,e),enqueue(env.DB,{...e,id:`play:${input.id}:${e.day}`,kind:'game_play'})
+   ]);
+  } catch(error) {
+   // A concurrent start can win with a different owner or random practice pair.
+   const winner=await session.first();
+   if(winner)return resume(winner);
+   throw error;
+  }
+  ctx.waitUntil(flush(env).catch(error=>console.error('Analytics delivery deferred',error.message)));
+  return startReply(p);
  }
  if(url.pathname==='/api/guess'||url.pathname==='/api/complete') {
   if(!uuid(input.id))return reply({error:'Invalid game.'},400);
+  const complete=url.pathname==='/api/complete';
+  if(!complete && input.guessToken!==undefined) {
+   const rules=await verifyGuessToken(input.guessToken,player,input.id,env.PLAYER_SIGNING_KEY);
+   if(!rules)return reply({error:'Return home and reopen the game to check this word.'},403);
+   const error=checkLadder(input.words,rules.pair,rules.hard);
+   return reply(error?{valid:false,message:error}:{valid:true});
+  }
   const s=await env.DB.prepare('SELECT * FROM sessions WHERE id=? AND player=?').bind(input.id,player).first();
   if(!s)return reply({error:'Game session expired. Return home and reopen the game.'},404);
-  const complete=url.pathname==='/api/complete';
   const error=checkLadder(input.words,JSON.parse(s.pair),!!s.hard,complete);
   if(error)return reply({valid:false,message:error});
   if(!complete)return reply({valid:true});

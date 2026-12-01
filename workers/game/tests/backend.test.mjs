@@ -20,8 +20,10 @@ test('raw dictionary and pair lists are not downloadable',async()=>{for(const p 
 test('game start is idempotent and isolated to its browser',async()=>{
  id=crypto.randomUUID();const data={id,mode:'practice',hard:false,savedPair:['caulk','horse'],attribution:{source:'newsletter',campaign:'launch',referrer:'https://example.org/private?secret=1'}};
  const expected={id,pair:['caulk','horse'],puzzleNumber:null,solutionCount:53770,difficulty:1};
- const r=await request('/api/start',data);assert.equal(r.status,200);assert.deepEqual(await r.json(),expected);
- assert.deepEqual(await (await request('/api/start',data)).json(),expected);
+ const r=await request('/api/start',data);assert.equal(r.status,200);
+ const {guessToken,...started}=await r.json();
+ assert.equal(typeof guessToken,'string');assert.deepEqual(started,expected);
+ assert.deepEqual(await (await request('/api/start',data)).json(),{...expected,guessToken});
  assert.equal((await request('/api/start',data,'anagramish_player='+crypto.randomUUID())).status,403);
  assert.equal((await app.gameDb.prepare('SELECT COUNT(*) n FROM sessions').first()).n,1);
 });
@@ -125,7 +127,8 @@ test('daily and random practice starts keep their difficulty when resumed',async
  for(const mode of ['daily','practice']) {
   const data={id:crypto.randomUUID(),mode,date,hard:true};
   const first=await (await request('/api/start',data)).json();
-  if(mode==='daily') assert.deepEqual(first,{id:data.id,...daily});
+  assert.equal(typeof first.guessToken,'string');
+  if(mode==='daily') assert.deepEqual(first,{id:data.id,...daily,guessToken:first.guessToken});
   else {
    assert.equal(first.puzzleNumber,null);
    assert.ok(Number.isInteger(first.solutionCount) && first.solutionCount > 0);
@@ -139,5 +142,7 @@ test('a resumed session rates its saved words even if its catalog number differs
  const started=await (await request('/api/start',data)).json();
  const pair=['caulk','horse'];
  await app.gameDb.prepare('UPDATE sessions SET pair=? WHERE id=?').bind(JSON.stringify(pair),data.id).run();
- assert.deepEqual(await (await request('/api/start',data)).json(),{...started,pair,solutionCount:53770,difficulty:1});
+ const resumed=await (await request('/api/start',data)).json();
+ assert.notEqual(resumed.guessToken,started.guessToken);
+ assert.deepEqual(resumed,{...started,pair,solutionCount:53770,difficulty:1,guessToken:resumed.guessToken});
 });

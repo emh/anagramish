@@ -329,6 +329,7 @@ const startGame = async (isPractice, dailyKey = key()) => {
         }
         game = game ?? newGame(data);
         game.apiId = data.id;
+        game.guessToken = data.guessToken;
         game.apiHardMode = state.hardMode;
         if (difficultyFromSolutions(data.solutionCount)) {
             game.solutionCount = data.solutionCount;
@@ -524,7 +525,12 @@ const handleKey = async (key, source) => {
         checkingGuess = true;
         let verdict;
         try {
-            verdict = await api('/api/guess',{id:loadGame()?.apiId,words:state.board.slice(1,y+1).map(row=>row.join(''))});
+            const game = loadGame();
+            verdict = await api('/api/guess', {
+                id: game?.apiId,
+                guessToken: game?.guessToken,
+                words: state.board.slice(1, y + 1).map(row => row.join(''))
+            });
         } catch(error) {
             renderMessage(error.message || 'Unable to check word. Press Enter to retry.');
             rowFeedback(activeBoard(), y, true);

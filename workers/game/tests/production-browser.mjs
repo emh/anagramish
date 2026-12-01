@@ -48,6 +48,9 @@ try {
         await page.waitForFunction(w=>JSON.parse(localStorage.getItem('practice')).words.includes(w),word);
     }
     await page.getByText('Result saved.',{exact:true}).waitFor();
+    const guesses=requests.filter(r=>r.method()==='POST'&&r.url().endsWith('/api/guess'));
+    assert.equal(guesses.length,4);
+    assert.ok(guesses.every(r=>typeof r.postDataJSON().guessToken==='string'));
     assert.equal((await context.cookies()).length,0);
     assert.ok(requests.some(r=>r.url().endsWith('/api/complete')&&r.headers().authorization?.startsWith('Bearer ')));
     assert.equal(requests.some(r=>r.headers().cookie),false);
