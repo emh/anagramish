@@ -1,6 +1,7 @@
 import {overviewEnvironment} from './history.mjs';
 
 const dayMs = 86_400_000;
+const sourceWindowMinutes = 30;
 const dayAt = time => new Date(time).toISOString().slice(0, 10);
 const addDays = (day, count) => dayAt(Date.parse(day) + count * dayMs);
 const dayStart = day => day + ' 00:00:00';
@@ -13,8 +14,9 @@ const roundCounts = (table, player, finish, success = '') => `
     FROM ${table} WHERE ${finish} >= ?1 AND ${finish} < ?2 ${success}`;
 
 const anagramish = {
-    visits: `SELECT day, player, source, referrer, country, region
-        FROM events WHERE environment = ?3 AND day >= ?1 AND day < ?2 AND kind = 'visit'`,
+    internalHosts: ['anagramish.com', 'www.anagramish.com'],
+    visits: `SELECT day, player, source, referrer, country, region, occurred_at AS at_ms, rowid AS sequence
+        FROM events WHERE environment = ?3 AND day >= date(?1, '-1 day') AND day < ?2 AND kind = 'visit'`,
     rounds: `SELECT day,player,CASE kind WHEN 'game_start' THEN 'start' WHEN 'game_complete' THEN 'finish' ELSE 'play' END AS kind
         FROM events WHERE environment = ?3 AND day >= ?1 AND day < ?2
             AND kind IN ('game_start','game_complete','game_play') AND mode IN ('daily','practice')`,
@@ -23,27 +25,31 @@ const anagramish = {
 };
 
 const shooting = {
+    // The client omits internal referrers. A recorded emh.io referrer came from outside the game path.
+    internalHosts: [],
     rounds: roundCounts('games', 'player_id', 'finished_at', "AND status = 'solved' AND score > 0"),
     first: 'SELECT date(MIN(visited_at)) AS day FROM visits',
     locations: 'visit_locations',
     visits: hasLocations => `SELECT date(v.visited_at) AS day, v.player_id AS player,
-        a.source, v.referrer_host AS referrer,
+        unixepoch(v.visited_at) * 1000 AS at_ms, v.rowid AS sequence, a.source, v.referrer_host AS referrer,
         ${hasLocations ? 'l.country,l.region' : 'NULL AS country,NULL AS region'}
         FROM visits v LEFT JOIN visit_attribution a ON a.player_id=v.player_id AND a.visit_id=v.id
         ${hasLocations ? 'LEFT JOIN visit_locations l ON l.player_id=v.player_id AND l.visit_id=v.id' : ''}
-        WHERE v.visited_at >= ?1 AND v.visited_at < ?2`
+        WHERE v.visited_at >= datetime(?1, '-${sourceWindowMinutes} minutes') AND v.visited_at < ?2`
 };
 const triple = {
+    internalHosts: ['emh.io'],
     rounds: roundCounts('games', 'visitor_id', 'completed_at') + ' UNION ALL ' +
         roundCounts('practice_games', 'visitor_id', 'completed_at'),
     first: 'SELECT date(MIN(visited_at)) AS day FROM visits',
     locations: 'visit_attribution',
     visits: hasAttribution => `SELECT date(v.visited_at) AS day, v.visitor_id AS player,
+        unixepoch(v.visited_at) * 1000 AS at_ms, v.rowid AS sequence,
         ${hasAttribution ? 'a.source,a.country,a.region' :
           'NULL AS source,NULL AS country,NULL AS region'},
         v.referrer_host AS referrer
         FROM visits v ${hasAttribution ? 'LEFT JOIN visit_attribution a ON a.visitor_id=v.visitor_id AND a.visit_id=v.visit_id' : ''}
-        WHERE v.visited_at >= ?1 AND v.visited_at < ?2`
+        WHERE v.visited_at >= datetime(?1, '-${sourceWindowMinutes} minutes') AND v.visited_at < ?2`
 };
 
 const sourceProviders = [
@@ -80,6 +86,8 @@ async function gameActivity(db, spec, {from, through, today, period, environment
     const end = addDays(through, 1);
     const bounds = spec === anagramish ? [start, end, environment] : [dayStart(start), dayStart(end)];
     const fromParam = '?' + (bounds.length + 1);
+    const internalReferrer = spec.internalHosts.length
+        ? `referrer_host IN ('${spec.internalHosts.join("','")}')` : '0';
     const query = db.prepare(`
         WITH visit_events AS MATERIALIZED (${visits}), rounds AS MATERIALIZED (${spec.rounds}),
         date_visits AS (SELECT day,COUNT(*) AS visits,COUNT(DISTINCT player) AS visitors FROM visit_events GROUP BY day),
@@ -88,25 +96,36 @@ async function gameActivity(db, spec, {from, through, today, period, environment
         dates AS (SELECT day FROM date_visits UNION SELECT day FROM date_rounds),
         traffic AS MATERIALIZED (SELECT * FROM visit_events WHERE day >= ${fromParam}),
         source_labels AS (
-            SELECT player, lower(trim(COALESCE(source,''))) AS tag, lower(trim(COALESCE(referrer,''))) AS referrer
-            FROM traffic
+            SELECT player, day, at_ms, sequence, lower(trim(COALESCE(source,''))) AS tag,
+                lower(trim(COALESCE(referrer,''))) AS referrer
+            FROM visit_events WHERE day >= date(${fromParam}, '-1 day')
         ), source_hosts AS (
-            SELECT player, tag, referrer, ${sourceHost('tag')} AS tagged_host, ${sourceHost('referrer')} AS referrer_host
+            SELECT player, day, at_ms, sequence, tag, ${sourceHost('tag')} AS tagged_host, ${sourceHost('referrer')} AS referrer_host
             FROM source_labels
-        ), source_names AS (
-            SELECT player, CASE
+        ), arrivals AS (
+            SELECT player, day, at_ms, sequence, CASE
                 WHEN ${matchesProvider('referrer_host', ...sourceProviders[0])} THEN 'playlin'
                 ${providers('tagged_host')}
                 WHEN tag <> '' THEN tag
                 ${providers('referrer_host')}
-                WHEN referrer_host IN ('emh.io','anagramish.com','www.anagramish.com') THEN 'Same-site referrer'
+                WHEN ${internalReferrer} THEN NULL
                 WHEN referrer_host GLOB 'www.*' THEN substr(referrer_host,5)
                 WHEN referrer_host <> '' THEN referrer_host
-                ELSE 'Direct / unknown' END AS name
+                END AS entry_source
             FROM source_hosts
+        ), arrival_groups AS (
+            SELECT *, COUNT(entry_source) OVER (
+                PARTITION BY player ORDER BY at_ms,sequence ROWS UNBOUNDED PRECEDING
+            ) AS arrival FROM arrivals
+        ), attributed AS (
+            SELECT player, day, CASE
+                WHEN at_ms - MAX(CASE WHEN entry_source IS NOT NULL THEN at_ms END) OVER entry
+                    <= ${sourceWindowMinutes * 60_000} THEN MAX(entry_source) OVER entry
+                ELSE 'Direct / unknown' END AS name
+            FROM arrival_groups WINDOW entry AS (PARTITION BY player,arrival)
         ), sources AS (
             SELECT name, COUNT(*) AS visits, COUNT(DISTINCT player) AS visitors
-            FROM source_names GROUP BY name ORDER BY visits DESC,name
+            FROM attributed WHERE day >= ${fromParam} GROUP BY name ORDER BY visits DESC,name
         ), locations AS (
             SELECT COALESCE(NULLIF(country,''),'Unknown') AS country_name, NULLIF(region,'') AS region_name,
                 COUNT(*) AS visits, COUNT(DISTINCT player) AS visitors

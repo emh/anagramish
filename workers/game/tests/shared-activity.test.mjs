@@ -11,8 +11,8 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
     const write = (db, sql) => db.batch(sql.map(statement => db.prepare(statement)));
     await Promise.all([
         write(DB, [
-            'CREATE TABLE events(environment,day,kind,mode,player,source,referrer,medium,campaign,country,region)',
-            `INSERT INTO events VALUES
+            'CREATE TABLE events(environment,day,kind,mode,player,source,referrer,medium,campaign,country,region,occurred_at INTEGER NOT NULL DEFAULT 0)',
+            `INSERT INTO events(environment,day,kind,mode,player,source,referrer,medium,campaign,country,region) VALUES
              ('production','2026-11-20','visit',NULL,'a',NULL,NULL,NULL,NULL,NULL,NULL),
              ('production','2026-12-01','visit',NULL,'a','email','site.test','newsletter','launch','CA','British Columbia'),
              ('production','2026-12-02','visit',NULL,'a',NULL,'reddit.test',NULL,NULL,'CA','British Columbia'),
@@ -73,7 +73,7 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
         [{start_word: 'stone', end_word: 'stare', mode: 'practice', hard: 1, starts: 1, finishes: 2, avg_seconds: 60}]);
 
     await write(DB, [
-        `INSERT INTO events VALUES
+        `INSERT INTO events(environment,day,kind,mode,player,source,referrer,medium,campaign,country,region) VALUES
          ('production','2026-12-02','visit',NULL,'c',' Playin ',NULL,'directory','one',NULL,NULL),
          ('production','2026-12-02','visit',NULL,'c','https://www.playlin.io/game/word','site.test','referral','two',NULL,NULL),
          ('production','2026-12-02','visit',NULL,'d','other-tag','https://playlin.io/apps/word?ref=home',NULL,'three',NULL,NULL),
@@ -98,4 +98,48 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
     const complete = (await activityReport(env, {today, date: today})).games.anagramish;
     assert.equal(complete.sources.filter(row => row.source.startsWith('source-')).length, 51);
     assert.equal(complete.locations.filter(row => row.country === 'US').length, 51);
+
+    const arrivalDay = '2026-12-12';
+    const sequence = [
+        ['2026-12-11 23:58:00', 'one', 'old.reddit.com'],
+        ['2026-12-12 00:01:00', 'one', 'internal'],
+        ['2026-12-12 00:02:00', 'one', 'internal'],
+        ['2026-12-12 00:02:00', 'one', 'google.com', 'newsletter'],
+        ['2026-12-12 00:02:00', 'one', 'internal'],
+        ['2026-12-12 00:09:00', 'one', 'www.wordleverse.net'],
+        ['2026-12-12 00:39:00', 'one', 'internal'],
+        ['2026-12-12 00:39:01', 'one', 'internal'],
+        ['2026-12-12 00:40:00', 'two', 'internal'],
+        ['2026-12-12 01:00:00', 'two', 'reddit.com'],
+        ['2026-12-12 01:01:00', 'two', 'internal']
+    ];
+    const anagramVisits = [], shootingVisits = [], tripleVisits = [];
+    for (const [index, [time, player, referrer, tag = null]] of sequence.entries()) {
+        const visit = 'arrival-' + index;
+        anagramVisits.push(DB.prepare(`INSERT INTO events(environment,day,occurred_at,kind,player,source,referrer)
+            VALUES ('production',?,?,'visit',?,?,?)`).bind(time.slice(0,10),
+            Date.parse(time.replace(' ','T') + 'Z'), player, tag, referrer === 'internal' ? 'anagramish.com' : referrer));
+        shootingVisits.push(SHOOTING_DB.prepare('INSERT INTO visits VALUES (?,?,?,?)').bind(
+            visit, player, referrer === 'internal' ? null : referrer, time));
+        tripleVisits.push(TRIPLECROSS_DB.prepare('INSERT INTO visits VALUES (?,?,?,?)').bind(
+            visit, player, referrer === 'internal' ? 'emh.io' : referrer, time));
+        if (tag) {
+            shootingVisits.push(SHOOTING_DB.prepare('INSERT INTO visit_attribution(visit_id,player_id,source) VALUES (?,?,?)')
+                .bind(visit, player, tag));
+            tripleVisits.push(TRIPLECROSS_DB.prepare('INSERT INTO visit_attribution(visit_id,visitor_id,source) VALUES (?,?,?)')
+                .bind(visit, player, tag));
+        }
+    }
+    await Promise.all([DB.batch(anagramVisits), SHOOTING_DB.batch(shootingVisits), TRIPLECROSS_DB.batch(tripleVisits)]);
+    for (const params of [{date: arrivalDay}, {days: 7}]) {
+        const result = await activityReport(env, {today: arrivalDay, ...params});
+        for (const game of Object.values(result.games)) {
+            const sources = Object.fromEntries(game.sources.map(row => [row.source, [row.visits, row.visitors]]));
+            assert.deepEqual(sources, {
+                reddit: [params.date ? 4 : 5, 2], newsletter: [2, 1], wordleverse: [2, 1], 'Direct / unknown': [2, 2]
+            });
+            assert.equal(game.visits, params.date ? 10 : 11);
+            assert.equal(game.visitors, 2);
+        }
+    }
 });
