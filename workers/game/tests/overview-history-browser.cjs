@@ -7,7 +7,7 @@ const origin = 'https://analytics.test/';
 const today = '2026-12-02';
 const yesterday = '2026-12-01';
 const earlier = '2026-11-30';
-const sources = {anagramish: 'search.test', shootingblanks: 'directory.test', triplecross: 'reddit.test'};
+const sources = {anagramish: 'search.' + 'long-referral-host'.repeat(6) + '.test', shootingblanks: 'directory.test', triplecross: 'reddit.test'};
 const games = Object.keys(sources);
 
 async function run() {
@@ -40,7 +40,7 @@ async function run() {
                     days: [earlier, yesterday, today].map(date => ({...totals, day: date, visitors: date === today ? 9999 : totals.visitors})),
                     trend: [{day: earlier, average: i + 2}, {day: yesterday, average: i + 1}, {day: today, average: 9999}],
                     sources: [{source: sources[game], visits: [3, 11, 2][i], visitors: 1}],
-                    locations: [{country: ['US', 'CA', 'GB'][i], region: ['Oregon','British Columbia','England'][i], visits: 2, visitors: 1}]
+                    locations: [{country: ['US', 'CA', 'GB'][i], region: ['Oregon','Newfoundland and Labrador','England'][i], visits: 2, visitors: 1}]
                 }];
             });
             return route.fulfill({json: {today, from: day ?? '2026-11-05', through: day ?? today, games: Object.fromEntries(rows)}});
@@ -126,8 +126,23 @@ async function run() {
         assert.ok(requests.includes('7'));
         await page.locator('#activity-metric').selectOption('finishes');
         assert.equal(await page.locator('#activity-chart svg').getAttribute('aria-label'), 'Game finishes by UTC day and game');
-        await page.setViewportSize({width: 320, height: 780});
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        await page.getByText('Sources and locations', {exact: true}).click();
+        await page.evaluate(() => document.fonts.ready);
+        for (const width of [1920, 1280, 1024, 820, 375, 320]) {
+            await page.setViewportSize({width, height: 800});
+            const overflow = await page.locator('.breakdown').evaluateAll(tables =>
+                tables.filter(el => el.scrollWidth > el.clientWidth).map(el => el.id));
+            assert.deepEqual(overflow, [], 'Tables fit at ' + width + 'px');
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+            const sources = await page.locator('#sources').boundingBox();
+            const locations = await page.locator('#locations').boundingBox();
+            if (width >= 1280) {
+                assert.ok(locations.x >= sources.x + sources.width, 'Tables sit side by side');
+                assert.ok(locations.x + locations.width >= width - 50, 'Layout uses the wide viewport');
+            } else if (width <= 1024) {
+                assert.ok(locations.y >= sources.y + sources.height, 'Tables stack on narrower screens');
+            }
+        }
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();
