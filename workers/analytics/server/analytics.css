@@ -262,6 +262,14 @@ body.hub {
     .summary-header .subhead { min-height: 3em; }
 }
 
+.hub .period-group { padding: 0; border: 0; background: transparent; }
+.hub .period-heading { margin: 6px 0 0; }
+.hub .period-heading h2 { font-size: 23px; }
+.period-picker { display: grid; gap: 4px; }
+.hub .period-group h3 { margin: 0; font-size: 19px; line-height: 1.35; }
+.hub #period-status:empty { display: none; }
+.hub #period-status:not(:empty) { margin: 0; }
+
 .hub .app-filter {
     display: flex;
     flex-wrap: wrap;

@@ -11,11 +11,18 @@
     <a href="/triplecross" aria-current="page">Triple Cross</a>
   </nav>
   <header>
-    <div id="report-loading" class="loading-anchor"><h1>Triple Cross analytics</h1></div>
-    <form class="controls" action="/triplecross">
-      <label>Activity date (UTC) <input name="date" id="date" type="date" required></label>
-      <button type="submit" class="primary">Show report</button>
-    </form>
+    <div><div id="report-loading" class="loading-anchor"><h1>Triple Cross analytics</h1></div><p class="subhead" id="range">Production activity · UTC</p></div>
+    <div class="controls">
+      <label>Period
+        <select id="days">
+          <option value="1">Today (UTC)</option>
+          <option value="7">7 days</option>
+          <option value="28" selected>28 days</option>
+          <option value="90">90 days</option>
+        </select>
+      </label>
+      <button type="button" class="primary" id="refresh">Refresh</button>
+    </div>
   </header>
   <p class="status" id="status" role="status"></p>
   <div class="report-grid" id="report" hidden>
@@ -36,10 +43,20 @@
 </main>
 <script>
 const byId = id => document.getElementById(id);
-const today = new Date().toISOString().slice(0,10);
-const day = new URLSearchParams(location.search).get('date') ?? today;
-byId('date').max = today;
-byId('date').value = day;
+const period = byId('days');
+const parameters = new URLSearchParams(location.search);
+const date = parameters.get('date');
+const requestedDays = parameters.get('days');
+if (date) {
+    period.add(new Option(date + ' (UTC)', 'date'), 0);
+    period.value = 'date';
+} else if (['1', '7', '28', '90'].includes(requestedDays)) {
+    period.value = requestedDays;
+}
+const dateFormat = new Intl.DateTimeFormat(undefined, {
+    timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric'
+});
+const formatDay = day => dateFormat.format(new Date(day + 'T00:00:00Z'));
 const sizes = {2:'Tiny', 3:'Small', 4:'Medium', 5:'Large'};
 const number = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
 const count = value => value == null ? '—' : number.format(value);
@@ -50,6 +67,7 @@ function time(ms) {
 }
 function rows(id, data, columns, empty) {
     const body = byId(id);
+    body.replaceChildren();
     if (!data.length) {
         const cell = body.insertRow().insertCell();
         cell.colSpan = columns;
@@ -60,10 +78,8 @@ function rows(id, data, columns, empty) {
         for (const value of values) row.insertCell().append(value);
     }
 }
-async function load() {
-    const response = await fetch('/api/triplecross?date=' + encodeURIComponent(day), {cache: 'no-store'});
-    if (!response.ok) throw new Error(response.status === 400 ? 'Choose a valid activity date.' : 'Could not load Triple Cross analytics.');
-    const {puzzles} = await response.json();
+function display({puzzles, day, from = day}) {
+    byId('range').textContent = (from === day ? formatDay(day) : formatDay(from) + ' – ' + formatDay(day)) + ' · UTC';
     const bySize = Object.entries(sizes).map(([size, label]) => {
         const games = puzzles.filter(p => p.size === Number(size));
         const starts = games.reduce((total, p) => total + p.starts, 0);
@@ -76,10 +92,43 @@ async function load() {
     rows('size-results', bySize, 6, 'No puzzle activity.');
     rows('puzzles', puzzles.map(p => [sizes[p.size], p.mode === 'practice' ? 'Practice' : 'Daily', p.edition ?? '—',
         '#' + p.number, count(p.starts), count(p.finishes), count(p.avg_moves), count(p.avg_hints), time(p.avg_elapsed_ms)]),
-        9, 'No puzzles started or completed on this date.');
-    byId('status').textContent = '';
-    byId('report').hidden = false;
+        9, 'No puzzles started or completed in this period.');
 }
-const finishLoading = beginAnalyticsLoad('report-loading');
-load().catch(error => { byId('status').textContent = error.message; }).finally(finishLoading);
+
+let currentRequest;
+async function load() {
+    currentRequest?.abort();
+    const request = currentRequest = new AbortController();
+    const finishLoading = beginAnalyticsLoad('report-loading');
+    const query = new URLSearchParams(period.value === 'date' ? {date} : {days: period.value});
+    byId('refresh').disabled = true;
+    try {
+        const response = await fetch('/api/triplecross?' + query, {cache: 'no-store', signal: request.signal});
+        const report = await response.json();
+        if (!response.ok) throw new Error(report.error || 'Could not load Triple Cross analytics.');
+        if (request !== currentRequest) return;
+        display(report);
+        byId('status').className = 'status';
+        byId('status').textContent = '';
+        byId('report').hidden = false;
+    } catch (error) {
+        if (request !== currentRequest) return;
+        byId('status').className = 'status error';
+        byId('status').textContent = error.message;
+    } finally {
+        finishLoading();
+        if (request === currentRequest) byId('refresh').disabled = false;
+    }
+}
+period.addEventListener('change', () => {
+    const url = new URL(location.href);
+    url.searchParams.delete('date');
+    url.searchParams.delete('days');
+    if (period.value === 'date') url.searchParams.set('date', date);
+    else if (period.value !== '28') url.searchParams.set('days', period.value);
+    history.replaceState(null, '', url);
+    load();
+});
+byId('refresh').addEventListener('click', load);
+load();
 </script></body></html>

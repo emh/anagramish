@@ -48,68 +48,72 @@
         <div id="day-locations" class="table-scroll" data-caption="Daily visitor locations"></div>
       </details>
     </section>
-    <section aria-labelledby="period-title">
-      <div class="section-head">
+    <section class="report-grid period-group" aria-labelledby="period-title">
+      <div class="section-head period-heading">
         <div><div id="period-loading" class="loading-anchor"><h2 id="period-title">Full stats</h2></div><p id="period-caption" class="subhead">UTC activity</p></div>
-        <label>Period
+        <div class="period-picker">
+          <label for="days">Period</label>
           <select id="days">
             <option value="7">7 days</option>
             <option value="28" selected>28 days</option>
             <option value="90">90 days</option>
           </select>
-        </label>
+        </div>
       </div>
       <p id="period-status" class="status" role="status"></p>
-      <div id="period-totals" class="table-scroll"></div>
-      <p class="note">Visits count page loads. Visitors count distinct browsers per game. Starts and successful finishes count on the UTC day they happen, including daily and practice games. Shooting Blanks full reveals are excluded from finishes.</p>
-    </section>
-    <section aria-labelledby="trend-title">
-      <div class="chart-heading">
-        <h2 id="trend-title">Daily player trend</h2>
-        <span class="chart-info">
-          <button type="button" aria-label="About the daily player trend" aria-describedby="trend-info">i</button>
-          <span id="trend-info" role="tooltip">Each point averages seven completed UTC days. Hover or focus the chart for per-game counts. Use the arrow keys to move between dates.</span>
-        </span>
-      </div>
-      <div id="trend-chart" class="activity-chart"></div>
-      <p class="note">Seven-day rolling average of distinct daily players. Anagramish counts browsers that opened a game. Shooting Blanks and Triple Cross count browsers that started or solved a round. The chart uses completed UTC days.</p>
-    </section>
-    <section aria-labelledby="daily-title">
-      <div class="section-head">
+      <section aria-labelledby="period-totals-title">
+        <h3 id="period-totals-title">Period totals</h3>
+        <div id="period-totals" class="table-scroll results"></div>
+        <p class="note">Visits count page loads. Visitors count distinct browsers per game. Starts and successful finishes count on the UTC day they happen, including daily and practice games. Shooting Blanks full reveals are excluded from finishes.</p>
+      </section>
+      <section aria-labelledby="trend-title">
         <div class="chart-heading">
-          <h2 id="daily-title">Daily activity</h2>
+          <h3 id="trend-title">Daily player trend</h3>
           <span class="chart-info">
-            <button type="button" aria-label="About daily activity" aria-describedby="daily-info">i</button>
-            <span id="daily-info" role="tooltip">Each point shows one completed UTC day for the selected metric. Hover or focus the chart for per-game counts. Use the arrow keys to move between dates.</span>
+            <button type="button" aria-label="About the daily player trend" aria-describedby="trend-info">i</button>
+            <span id="trend-info" role="tooltip">Each point averages seven completed UTC days. Hover or focus the chart for per-game counts. Use the arrow keys to move between dates.</span>
           </span>
         </div>
-        <label>Metric
-          <select id="activity-metric">
-            <option value="visitors">Visitors</option>
-            <option value="visits">Visits</option>
-            <option value="starts">Game starts</option>
-            <option value="finishes">Game finishes</option>
-          </select>
-        </label>
+        <div id="trend-chart" class="activity-chart"></div>
+        <p class="note">Seven-day rolling average of distinct daily players. Anagramish counts browsers that opened a game. Shooting Blanks and Triple Cross count browsers that started or solved a round. The chart uses completed UTC days.</p>
+      </section>
+      <section aria-labelledby="daily-title">
+        <div class="section-head">
+          <div class="chart-heading">
+            <h3 id="daily-title">Daily activity</h3>
+            <span class="chart-info">
+              <button type="button" aria-label="About daily activity" aria-describedby="daily-info">i</button>
+              <span id="daily-info" role="tooltip">Each point shows one completed UTC day for the selected metric. Hover or focus the chart for per-game counts. Use the arrow keys to move between dates.</span>
+            </span>
+          </div>
+          <label>Metric
+            <select id="activity-metric">
+              <option value="visitors">Visitors</option>
+              <option value="visits">Visits</option>
+              <option value="starts">Game starts</option>
+              <option value="finishes">Game finishes</option>
+            </select>
+          </label>
+        </div>
+        <div id="activity-chart" class="activity-chart"></div>
+        <p class="note">The chart ends with the last completed UTC day.</p>
+        <details class="results">
+          <summary>View daily counts</summary>
+          <div id="daily-counts" class="table-scroll"></div>
+        </details>
+      </section>
+      <div class="site-grid">
+        <section aria-labelledby="sources-title">
+          <h3 id="sources-title">Traffic sources</h3>
+          <div id="sources" class="table-scroll results"></div>
+          <p class="note">Visits are grouped by source across campaigns. Direct / unknown means the visit had no recorded source.</p>
+        </section>
+        <section aria-labelledby="locations-title">
+          <h3 id="locations-title">Visitor locations</h3>
+          <div id="locations" class="table-scroll results"></div>
+          <p class="note">Locations come from coarse network data. Older Shooting Blanks and Triple Cross visits have no recorded location.</p>
+        </section>
       </div>
-      <div id="activity-chart" class="activity-chart"></div>
-      <p class="note">The chart ends with the last completed UTC day.</p>
-      <details class="results">
-        <summary>View daily counts</summary>
-        <div id="daily-counts" class="table-scroll"></div>
-      </details>
     </section>
-    <div class="site-grid">
-      <section aria-labelledby="sources-title">
-        <h2 id="sources-title">Traffic sources</h2>
-        <div id="sources" class="table-scroll results"></div>
-        <p class="note">Visits are grouped by source across campaigns. Direct / unknown means the visit had no recorded source.</p>
-      </section>
-      <section aria-labelledby="locations-title">
-        <h2 id="locations-title">Visitor locations</h2>
-        <div id="locations" class="table-scroll results"></div>
-        <p class="note">Locations come from coarse network data. Older Shooting Blanks and Triple Cross visits have no recorded location.</p>
-      </section>
-    </div>
   </div>
 </main></body></html>

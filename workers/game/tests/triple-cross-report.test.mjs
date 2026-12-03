@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {Miniflare} from 'miniflare';
-import {tripleCounts, tripleReport} from '../../analytics/server/triple-cross.mjs';
+import {tripleCounts, triplePeriodReport, tripleReport} from '../../analytics/server/triple-cross.mjs';
 
 test('Triple Cross reports count UTC activity, visitors and finished-round averages across daily and practice puzzles', async t => {
     const dir = resolve('../analytics');
@@ -51,6 +51,21 @@ test('Triple Cross reports count UTC activity, visitors and finished-round avera
     assert.equal(report.puzzles[1].avg_moves,0);
     assert.deepEqual(report.pages[0],{page:'play',visits:2,visitors:1});
     assert.deepEqual(report.sources[0],{source:'Direct / unknown',visits:2,visitors:1});
+    const period = await triplePeriodReport(db, '2020-11-30', 7, Date.parse('2020-12-01T00:00:00Z'));
+    assert.equal(period.from, '2020-11-24');
+    assert.deepEqual(period.puzzles.find(row => row.mode === 'practice'), {
+        mode: 'practice', size: 3, edition: null, number: 578055, starts: 2, finishes: 2,
+        avg_moves: 6, avg_hints: 3, avg_elapsed_ms: 4500
+    });
+    const current = await triplePeriodReport(db, '2020-11-29', 1, Date.parse('2020-11-29T12:04:59Z'));
+    assert.equal(current.puzzles.some(row => row.mode === 'practice'), false, 'the current day uses the five-minute cutoff');
+    const headers = {'oai-authenticated-user-email':'owner@example.test'};
+    const rangeResponse = await mf.dispatchFetch('https://analytics.test/api/triplecross?days=28',{headers});
+    assert.equal(rangeResponse.status, 200);
+    assert.equal((await rangeResponse.json()).days, 28);
+    for (const query of ['days=8','days=7&days=28','days=28&date=2020-11-29']) {
+        assert.equal((await mf.dispatchFetch('https://analytics.test/api/triplecross?' + query,{headers})).status, 400);
+    }
     const counts = await tripleCounts(db,'2020-11-28','2020-11-30');
     assert.deepEqual(counts.get('2020-11-29'),{visits:3,visitors:2,starts:3,finishes:2});
     assert.deepEqual(counts.get('2020-11-30'),{visits:0,visitors:0,starts:0,finishes:1});

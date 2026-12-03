@@ -36,7 +36,8 @@ function table(id, headers, rows, empty = 'No activity in this period.', sortabl
         return;
     }
     const table = document.createElement('table');
-    table.setAttribute('aria-label', root.dataset.caption ?? root.closest('section').querySelector('h2').textContent);
+    const section = root.closest('section[aria-labelledby]');
+    table.setAttribute('aria-label', root.dataset.caption ?? byId(section.getAttribute('aria-labelledby')).textContent);
     const head = table.createTHead().insertRow();
     const sort = tableSorts.get(id) ?? {index: headers.indexOf('Visits'), direction: 'descending'};
     for (const [index, title] of headers.entries()) {

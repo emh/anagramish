@@ -125,6 +125,20 @@ export async function tripleCounts(db, first, last = first, now = Date.now()) {
     return new Map(rows.map(({day, visits, visitors, starts, finishes}) => [day, {visits, visitors, starts, finishes}]));
 }
 
+function puzzleResult(row) {
+    return {
+        mode: row.mode, size: row.size, edition: row.edition, number: puzzleNumber(JSON.parse(row.bank)),
+        starts: row.starts, finishes: row.finishes, ...averages(row)
+    };
+}
+
+export async function triplePeriodReport(db, day, days, now = Date.now()) {
+    const from = shiftDay(day, 1 - days);
+    const {results} = await db.prepare(puzzleActivity)
+        .bind(from + ' 00:00:00', sqlTimestamp(cutoff(day, now))).all();
+    return {day, from, days, puzzles: results.map(puzzleResult)};
+}
+
 export async function tripleReport(db, day, now = Date.now()) {
     const [history, [details]] = await Promise.all([
         summaries(db, shiftDay(day, -13), day, now),
@@ -132,9 +146,6 @@ export async function tripleReport(db, day, now = Date.now()) {
     ]);
     const daily = history.reverse();
     const {pages, sources} = details.data;
-    const puzzles = details.data.puzzles.map(row => ({
-        mode: row.mode, size: row.size, edition: row.edition, number: puzzleNumber(JSON.parse(row.bank)),
-        starts: row.starts, finishes: row.finishes, ...averages(row)
-    }));
+    const puzzles = details.data.puzzles.map(puzzleResult);
     return {day, summary: daily[0], daily, puzzles, pages, sources};
 }

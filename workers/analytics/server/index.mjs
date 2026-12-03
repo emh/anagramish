@@ -6,7 +6,7 @@ import {authorized} from './access.mjs';
 import dashboard from './dashboard.html';
 import overviewPage from './overview.html';
 import triplePage from './triplecross.html';
-import {tripleCounts, tripleReport, quietDay} from './triple-cross.mjs';
+import {tripleCounts, triplePeriodReport, tripleReport, quietDay} from './triple-cross.mjs';
 import shootingPage from './shootingblanks.html';
 import stylesheet from './analytics.css';
 import {shootingReport, shootingFeedback, refreshShootingSummaries} from './shooting-blanks.mjs';
@@ -89,11 +89,16 @@ export default {
     ? dashboard.replace('<option value="production">','<option value="production" selected>') : dashboard);
    if(path==='/triplecross') return asset(triplePage);
    if(path==='/api/triplecross') {
-    const today=new Date().toISOString().slice(0,10);
+    const now=Date.now(), today=new Date(now).toISOString().slice(0,10);
     const dates=url.searchParams.getAll('date'), day=dates[0]??today;
+    const periods=url.searchParams.getAll('days');
+    const days=Number(periods[0]);
     if(dates.length>1||!validOverviewDate(day,today)) return json({error:'Choose a valid UTC date on or before today.'},400);
+    if(periods.length>1||(periods.length&&(![1,7,28,90].includes(days)||dates.length)))
+     return json({error:'Choose either a date or a report period of 1, 7, 28 or 90 days.'},400);
     if(!env.TRIPLECROSS_DB) return json({error:'Triple Cross data is unavailable.'},503);
-    return json(await tripleReport(env.TRIPLECROSS_DB,day));
+    return json(await (periods.length
+     ? triplePeriodReport(env.TRIPLECROSS_DB,today,days,now) : tripleReport(env.TRIPLECROSS_DB,day,now)));
    }
    if(path==='/shootingblanks') return asset(shootingPage);
    if(path==='/assets/analytics.css') return asset(stylesheet,'text/css');

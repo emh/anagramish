@@ -46,6 +46,12 @@ async function run() {
         await page.goto(origin);
         await page.locator('#trend-chart g[data-game]').last().waitFor({state:'attached'});
         await page.locator('#day-totals td').getByText('10', {exact: true}).waitFor();
+        const fullStats = page.getByRole('region', {name:'Full stats', exact:true});
+        assert.equal(await fullStats.getByLabel('Period', {exact:true}).count(), 1);
+        assert.deepEqual(await fullStats.getByRole('heading', {level:3}).allTextContents(),
+            ['Period totals', 'Daily player trend', 'Daily activity', 'Traffic sources', 'Visitor locations']);
+        assert.equal(await fullStats.getByRole('table', {name:'Period totals', exact:true}).count(), 1);
+        assert.equal(await fullStats.getByRole('heading', {name:'Today', exact:true}).count(), 0);
         assert.equal(await page.locator('#trend-chart g[data-game]').count(), 3);
         assert.equal(await page.locator('#activity-chart g[data-game]').count(), 3);
         assert.equal(await page.locator('#next-day').isDisabled(), true);
