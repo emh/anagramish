@@ -19,9 +19,9 @@
     <h1>Game analytics</h1>
     <fieldset class="app-filter">
       <legend>Games</legend>
-      <label><input type="checkbox" value="anagramish" checked><i data-game="anagramish"></i>Anagramish</label>
-      <label><input type="checkbox" value="shootingblanks" checked><i data-game="shootingblanks"></i>Shooting Blanks</label>
-      <label><input type="checkbox" value="triplecross" checked><i data-game="triplecross"></i>Triple Cross</label>
+      <label><input type="checkbox" value="anagramish" checked>Anagramish</label>
+      <label><input type="checkbox" value="shootingblanks" checked>Shooting Blanks</label>
+      <label><input type="checkbox" value="triplecross" checked>Triple Cross</label>
     </fieldset>
   </header>
   <div class="report-grid">
@@ -30,9 +30,9 @@
         <div><div id="day-loading" class="loading-anchor"><h2 id="day-title">Today</h2></div><p id="day-caption" class="subhead"></p></div>
         <div class="summary-actions">
           <div class="day-picker">
-            <button type="button" id="previous-day" aria-label="Previous day">←</button>
+            <button type="button" id="previous-day" aria-label="Previous day">Prev</button>
             <input id="summary-day" type="date" aria-label="Activity date (UTC)" min="0001-01-01" required>
-            <button type="button" id="next-day" aria-label="Next day">→</button>
+            <button type="button" id="next-day" aria-label="Next day">Next</button>
           </div>
           <button type="button" id="today">Today</button>
           <button type="button" id="refresh">Refresh</button>
@@ -41,7 +41,7 @@
       <p id="day-status" class="status" role="status"></p>
       <div id="day-totals" class="table-scroll"></div>
       <details class="results">
-        <summary>View sources and locations for this day</summary>
+        <summary>Sources and locations</summary>
         <h3>Traffic sources</h3>
         <div id="day-sources" class="table-scroll" data-caption="Daily traffic sources"></div>
         <h3>Visitor locations</h3>
@@ -61,57 +61,69 @@
         </div>
       </div>
       <p id="period-status" class="status" role="status"></p>
-      <section aria-labelledby="period-totals-title">
-        <h3 id="period-totals-title">Period totals</h3>
-        <div id="period-totals" class="table-scroll results"></div>
-        <p class="note">Visits count page loads. Visitors count distinct browsers per game. Starts and successful finishes count on the UTC day they happen, including daily and practice games. Shooting Blanks full reveals are excluded from finishes.</p>
-      </section>
-      <section aria-labelledby="trend-title">
-        <div class="chart-heading">
-          <h3 id="trend-title">Daily player trend</h3>
-          <span class="chart-info">
-            <button type="button" aria-label="About the daily player trend" aria-describedby="trend-info">i</button>
-            <span id="trend-info" role="tooltip">Each point averages seven completed UTC days. Hover or focus the chart for per-game counts. Use the arrow keys to move between dates.</span>
-          </span>
-        </div>
-        <div id="trend-chart" class="activity-chart"></div>
-        <p class="note">Seven-day rolling average of distinct daily players. Anagramish counts browsers that opened a game. Shooting Blanks and Triple Cross count browsers that started or solved a round. The chart uses completed UTC days.</p>
-      </section>
-      <section aria-labelledby="daily-title">
-        <div class="section-head">
+      <div class="comparison-grid">
+        <section aria-labelledby="period-totals-title">
+          <h3 id="period-totals-title">Period totals</h3>
+          <div id="period-totals" class="table-scroll results"></div>
+        </section>
+        <section aria-labelledby="round-title">
           <div class="chart-heading">
-            <h3 id="daily-title">Daily activity</h3>
+            <h3 id="round-title">Starts and finishes</h3>
             <span class="chart-info">
-              <button type="button" aria-label="About daily activity" aria-describedby="daily-info">i</button>
-              <span id="daily-info" role="tooltip">Each point shows one completed UTC day for the selected metric. Hover or focus the chart for per-game counts. Use the arrow keys to move between dates.</span>
+              <button type="button" aria-label="About starts and finishes" aria-describedby="round-info">Info</button>
+              <span id="round-info" role="tooltip">Event counts over completed UTC days. A round can finish after its start date. Shooting Blanks finishes require a positive score.</span>
             </span>
           </div>
-          <label>Metric
-            <select id="activity-metric">
-              <option value="visitors">Visitors</option>
-              <option value="visits">Visits</option>
-              <option value="starts">Game starts</option>
-              <option value="finishes">Game finishes</option>
-            </select>
-          </label>
-        </div>
-        <div id="activity-chart" class="activity-chart"></div>
-        <p class="note">The chart ends with the last completed UTC day.</p>
-        <details class="results">
-          <summary>View daily counts</summary>
-          <div id="daily-counts" class="table-scroll"></div>
-        </details>
-      </section>
+          <p class="subhead">Completed UTC days</p>
+          <div id="round-chart" class="round-chart"></div>
+        </section>
+      </div>
+      <div class="comparison-grid">
+        <section aria-labelledby="trend-title">
+          <div class="chart-heading">
+            <h3 id="trend-title">Daily player trend</h3>
+            <span class="chart-info">
+              <button type="button" aria-label="About the daily player trend" aria-describedby="trend-info">Info</button>
+              <span id="trend-info" role="tooltip">Seven-day average of daily players. The caption compares the first and last plotted dates. Anagramish counts game opens. The other games count starts or solves. Arrow keys move by day.</span>
+            </span>
+          </div>
+          <p id="trend-caption" class="subhead">7-day average · completed UTC days</p>
+          <div id="trend-chart" class="activity-chart"></div>
+        </section>
+        <section aria-labelledby="daily-title">
+          <div class="section-head">
+            <div class="chart-heading">
+              <h3 id="daily-title">Daily activity</h3>
+              <span class="chart-info">
+                <button type="button" aria-label="About daily activity" aria-describedby="daily-info">Info</button>
+                <span id="daily-info" role="tooltip">One point per completed UTC day. Visitors are distinct browsers. Visits are page loads. Arrow keys move by day.</span>
+              </span>
+            </div>
+            <label class="metric-picker"><span class="sr-only">Metric</span>
+              <select id="activity-metric">
+                <option value="visitors">Visitors</option>
+                <option value="visits">Visits</option>
+                <option value="starts">Game starts</option>
+                <option value="finishes">Game finishes</option>
+              </select>
+            </label>
+          </div>
+          <p class="subhead">Completed UTC days</p>
+          <div id="activity-chart" class="activity-chart"></div>
+          <details class="results">
+            <summary>Daily counts</summary>
+            <div id="daily-counts" class="table-scroll"></div>
+          </details>
+        </section>
+      </div>
       <div class="site-grid">
         <section aria-labelledby="sources-title">
           <h3 id="sources-title">Traffic sources</h3>
           <div id="sources" class="table-scroll results"></div>
-          <p class="note">Visits are grouped by source across campaigns. Direct / unknown means the visit had no recorded source.</p>
         </section>
         <section aria-labelledby="locations-title">
           <h3 id="locations-title">Visitor locations</h3>
           <div id="locations" class="table-scroll results"></div>
-          <p class="note">Locations come from coarse network data. Older Shooting Blanks and Triple Cross visits have no recorded location.</p>
         </section>
       </div>
     </section>

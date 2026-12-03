@@ -25,6 +25,8 @@ async function run() {
         let delayedDate;
         await page.route('https://analytics.test/**', async route => {
             const url = new URL(route.request().url());
+            if (url.pathname.endsWith('.woff2')) return route.fulfill({contentType: 'font/woff2',
+                body: await readFile(resolve(server, 'fonts', url.pathname.split('/').pop()))});
             if (url.pathname === '/assets/analytics.css') return route.fulfill({contentType: 'text/css', body: css});
             if (url.pathname === '/assets/loading.js') return route.fulfill({contentType: 'text/javascript', body: loading});
             if (url.pathname === '/assets/activity.mjs') return route.fulfill({contentType: 'text/javascript', body: script});
@@ -49,11 +51,19 @@ async function run() {
         const fullStats = page.getByRole('region', {name:'Full stats', exact:true});
         assert.equal(await fullStats.getByLabel('Period', {exact:true}).count(), 1);
         assert.deepEqual(await fullStats.getByRole('heading', {level:3}).allTextContents(),
-            ['Period totals', 'Daily player trend', 'Daily activity', 'Traffic sources', 'Visitor locations']);
+            ['Period totals', 'Starts and finishes', 'Daily player trend', 'Daily activity', 'Traffic sources', 'Visitor locations']);
         assert.equal(await fullStats.getByRole('table', {name:'Period totals', exact:true}).count(), 1);
         assert.equal(await fullStats.getByRole('heading', {name:'Today', exact:true}).count(), 0);
         assert.equal(await page.locator('#trend-chart g[data-game]').count(), 3);
         assert.equal(await page.locator('#activity-chart g[data-game]').count(), 3);
+        assert.deepEqual(await page.locator('#trend-chart .series-label').allTextContents().then(names => names.sort()),
+            ['Anagramish', 'Shooting Blanks', 'Triple Cross']);
+        assert.match(await page.locator('#trend-caption').innerText(), /Anagramish −1 player\/day/);
+        const comparisons = page.locator('#round-chart tbody tr');
+        assert.equal(await comparisons.count(), 3);
+        assert.deepEqual((await comparisons.first().locator('td').allTextContents()).slice(-2), ['22', '12']);
+        await page.getByRole('button', {name: 'About starts and finishes'}).focus();
+        assert.equal(await page.locator('#round-info').isVisible(), true);
         assert.equal(await page.locator('#next-day').isDisabled(), true);
         assert.match(await page.locator('#sources').innerText(), /reddit.test/);
         for (const chart of ['trend-chart', 'activity-chart']) {
@@ -83,6 +93,7 @@ async function run() {
         await page.getByRole('checkbox', {name: 'Triple Cross', exact: true}).uncheck();
         assert.equal(await page.locator('#trend-chart g[data-game]').count(), 2);
         assert.equal(await page.locator('#activity-chart g[data-game]').count(), 2);
+        assert.equal(await comparisons.count(), 2);
         assert.doesNotMatch(await page.locator('#sources').innerText(), /reddit.test/);
         assert.doesNotMatch(await page.locator('#locations').innerText(), /Triple Cross/);
         assert.doesNotMatch(await page.locator('#day-totals').innerText(), /Triple Cross/);

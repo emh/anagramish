@@ -27,6 +27,8 @@ const assert=require('node:assert/strict');
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>{
    const url=new URL(route.request().url());
+   if(url.pathname==='/assets/analytics.css')return route.fulfill({contentType:'text/css',path:resolve(__dirname,'../../analytics/server/analytics.css')});
+   if(url.pathname.endsWith('.woff2'))return route.fulfill({contentType:'font/woff2',path:resolve(__dirname,'../../analytics/server/fonts',url.pathname.split('/').pop())});
    if(url.pathname==='/assets/loading.js')return route.fulfill({contentType:'text/javascript',body:loading});
    if(url.pathname==='/api/feedback'){feedbackRequests++;return route.fulfill({json:{items:[],next_cursor:null}});}
    if(url.pathname==='/api/report'){

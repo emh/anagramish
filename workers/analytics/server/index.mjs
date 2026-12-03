@@ -8,6 +8,8 @@ import overviewPage from './overview.html';
 import triplePage from './triplecross.html';
 import {tripleCounts, triplePeriodReport, tripleReport, quietDay} from './triple-cross.mjs';
 import shootingPage from './shootingblanks.html';
+import garamondRoman from './fonts/garamond-normal.woff2';
+import garamondItalic from './fonts/garamond-italic.woff2';
 import stylesheet from './analytics.css';
 import {shootingReport, shootingFeedback, refreshShootingSummaries} from './shooting-blanks.mjs';
 import {cachedReport,refreshSummaries} from './summary-cache.mjs';
@@ -101,6 +103,9 @@ export default {
      ? triplePeriodReport(env.TRIPLECROSS_DB,today,days,now) : tripleReport(env.TRIPLECROSS_DB,day,now)));
    }
    if(path==='/shootingblanks') return asset(shootingPage);
+   if(path==='/assets/garamond-normal.woff2'||path==='/assets/garamond-italic.woff2')
+    return new Response(path.endsWith('normal.woff2') ? garamondRoman : garamondItalic,
+     {headers:{'Content-Type':'font/woff2','Cache-Control':'private, max-age=604800'}});
    if(path==='/assets/analytics.css') return asset(stylesheet,'text/css');
    if(path==='/assets/loading.js') return asset(loadingScript,'text/javascript');
    if(path==='/assets/activity.mjs') return asset(activityScript,'text/javascript');
