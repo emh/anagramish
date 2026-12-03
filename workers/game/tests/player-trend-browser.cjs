@@ -10,12 +10,14 @@ const assert=require('node:assert/strict');
  const events=[{id:'visit:'+id(9999),kind:'visit',player:id(9999),occurred_at:now-35*DAY,day:date(now-35*DAY)}];
  for(let ago=0;ago<35;ago++)for(let i=0;i<(ago===0?999:42-ago+(ago%7===0?25:0));i++)events.push({id:'play:'+id(++sequence)+':'+date(now-ago*DAY),kind:'game_play',player:id(i+1),occurred_at:now-ago*DAY,day:date(now-ago*DAY),mode:'practice',hard:0,resumed:0});
  const html=(await readFile(resolve(__dirname,'../../analytics/server/dashboard.html'),'utf8')).replace('<option value="production">','<option value="production" selected>');
+ const loading=await readFile(resolve(__dirname,'../../analytics/server/loading.js.txt'),'utf8');
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  try {
   const page=await browser.newPage({viewport:{width:1280,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   let report;
   await page.route('**/*',route=>{
    const url=new URL(route.request().url());
+   if(url.pathname==='/assets/loading.js')return route.fulfill({contentType:'text/javascript',body:loading});
    if(url.pathname==='/api/feedback'){feedbackRequests++;return route.fulfill({json:{items:[],next_cursor:null}});}
    if(url.pathname==='/api/report'){
     const environment=url.searchParams.get('environment');

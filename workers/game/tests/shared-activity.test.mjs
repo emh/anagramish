@@ -53,15 +53,16 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
     const report = await activityReport(env, {today, days: 7});
     assert.deepEqual(report.games.anagramish && Object.fromEntries(['visits','visitors','starts','finishes']
         .map(key => [key, report.games.anagramish[key]])), {visits: 2, visitors: 1, starts: 1, finishes: 1});
-    assert.ok(report.games.anagramish.sources.some(row => row.source === 'email' && row.medium === 'newsletter'));
+    assert.ok(report.games.anagramish.sources.some(row => row.source === 'email'));
     assert.deepEqual(report.games.anagramish.locations, [{country: 'CA', region: 'British Columbia', visits: 2, visitors: 1}]);
     assert.deepEqual(report.games.shootingblanks.locations, [{country: 'US', region: 'Oregon', visits: 1, visitors: 1}]);
     assert.equal(report.games.shootingblanks.finishes, 1);
     assert.equal(report.games.triplecross.finishes, 2);
     assert.equal(report.games.triplecross.locations[0].country, 'Unknown');
     assert.equal(report.games.triplecross.sources[0].source, 'reddit.test');
-    assert.equal(report.games.shootingblanks.trend.at(-1).average, null);
-    assert.equal(report.games.anagramish.trend.at(-2).average, 1 / 7);
+    assert.equal(report.games.shootingblanks.trend.at(-1).day, '2026-12-01');
+    assert.equal(report.games.anagramish.trend.length, 7);
+    assert.equal(report.games.anagramish.trend.at(-1).average, 1 / 7);
 
     const day = await activityReport(env, {today, date: '2026-12-01'});
     assert.equal(day.games.triplecross.finishes, 0);
@@ -71,6 +72,17 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
     assert.deepEqual((await anagramishWords(game, today, 7)).rows,
         [{start_word: 'stone', end_word: 'stare', mode: 'practice', hard: 1, starts: 1, finishes: 2, avg_seconds: 60}]);
 
+    await write(DB, [
+        `INSERT INTO events VALUES
+         ('production','2026-12-02','visit',NULL,'c',' Playin ',NULL,'directory','one',NULL,NULL),
+         ('production','2026-12-02','visit',NULL,'c','https://www.playlin.io/game/word','site.test','referral','two',NULL,NULL),
+         ('production','2026-12-02','visit',NULL,'d','other-tag','https://playlin.io/apps/word?ref=home',NULL,'three',NULL,NULL),
+         ('production','2026-12-02','visit',NULL,'c',NULL,'www.playlin.io',NULL,NULL,NULL,NULL),
+         ('production','2026-12-02','visit',NULL,'c',NULL,'playlin.io.example.test',NULL,NULL,NULL,NULL)`
+    ]);
+    const normalized = (await activityReport(env, {today, date: today})).games.anagramish.sources;
+    assert.deepEqual(normalized[0], {source: 'playlin', visits: 4, visitors: 2});
+    assert.ok(normalized.some(row => row.source === 'playlin.io.example.test'));
     await write(TRIPLECROSS_DB, [
         'CREATE TABLE visit_attribution(visitor_id,visit_id,source,medium,campaign,country,region)',
         "INSERT INTO visit_attribution VALUES ('a','c','reddit','social','launch','CA','British Columbia')"

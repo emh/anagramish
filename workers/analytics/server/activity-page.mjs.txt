@@ -17,6 +17,7 @@ const displayDate = day => date.format(Date.parse(day));
 const shiftDay = (day, offset) => new Date(Date.parse(day) + offset * 86_400_000).toISOString().slice(0, 10);
 const utcToday = () => new Date().toISOString().slice(0, 10);
 const count = value => value == null ? '—' : number.format(value);
+const tableSorts = new Map();
 let selectedDay = new URL(location.href).searchParams.get('date');
 let today = utcToday(), dayReport, periodReport, dayRequest, periodRequest;
 
@@ -24,7 +25,7 @@ function selectedGames() {
     return checkboxes.filter(input => input.checked).map(input => input.value);
 }
 
-function table(id, headers, rows, empty = 'No activity in this period.') {
+function table(id, headers, rows, empty = 'No activity in this period.', sortable = false) {
     const root = byId(id);
     root.replaceChildren();
     if (!rows.length) {
@@ -37,17 +38,49 @@ function table(id, headers, rows, empty = 'No activity in this period.') {
     const table = document.createElement('table');
     table.setAttribute('aria-label', root.dataset.caption ?? root.closest('section').querySelector('h2').textContent);
     const head = table.createTHead().insertRow();
-    for (const title of headers) {
+    const sort = tableSorts.get(id) ?? {index: headers.indexOf('Visits'), direction: 'descending'};
+    for (const [index, title] of headers.entries()) {
         const th = document.createElement('th');
         th.scope = 'col';
-        th.textContent = title;
+        if (sortable) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'sort-column';
+            const arrow = document.createElement('span');
+            arrow.setAttribute('aria-hidden', 'true');
+            button.append(title, arrow);
+            button.onclick = () => {
+                sort.direction = sort.index === index
+                    ? (sort.direction === 'ascending' ? 'descending' : 'ascending')
+                    : (typeof rows[0][index] === 'number' ? 'descending' : 'ascending');
+                sort.index = index;
+                tableSorts.set(id, sort);
+                renderRows();
+            };
+            th.append(button);
+        } else th.textContent = title;
         head.append(th);
     }
     const body = table.createTBody();
-    for (const values of rows) {
-        const row = body.insertRow();
-        for (const value of values) row.insertCell().append(value);
+    function renderRows() {
+        let ordered = rows;
+        if (sortable) {
+            const {index, direction} = sort;
+            for (const cell of head.cells) cell.removeAttribute('aria-sort');
+            head.cells[index].setAttribute('aria-sort', direction);
+            ordered = [...rows].sort((a, b) => {
+                const first = a[index], second = b[index];
+                const order = typeof first === 'number' ? first - second : first.localeCompare(second);
+                return direction === 'ascending' ? order : -order;
+            });
+        }
+        body.replaceChildren();
+        for (const values of ordered) {
+            const row = body.insertRow();
+            for (const value of values) row.insertCell().append(typeof value === 'number' ? count(value) : value);
+        }
     }
+    renderRows();
     root.append(table);
 }
 
@@ -65,19 +98,22 @@ function totals(id, report, day) {
     ]), 'Select a game above.');
 }
 
-function renderDay() {
+function renderDayControls() {
     const day = selectedDay ?? today;
     picker.value = day;
     picker.max = today;
     byId('previous-day').disabled = day <= picker.min;
     byId('next-day').disabled = day >= today;
     byId('today').disabled = day === today;
+}
+
+function renderDay() {
+    const day = dayReport?.through ?? selectedDay ?? today;
     byId('day-title').textContent = day === today ? 'Today' : day === shiftDay(today, -1) ? 'Yesterday' : 'Daily summary';
     const end = Date.parse(day) + 86_400_000;
     byId('day-caption').textContent = displayDate(day) + ' UTC · Ends ' + local.format(end) + ' local time';
-    const report = dayReport?.through === day ? dayReport : null;
-    totals('day-totals', report, day);
-    breakdowns(report, 'day-');
+    totals('day-totals', dayReport, day);
+    breakdowns(dayReport, 'day-');
 }
 
 function svgNode(tag, attributes, text) {
@@ -91,8 +127,9 @@ function chart(id, label, data, field) {
     const root = byId(id);
     root.replaceChildren();
     const series = selectedGames().map(game => {
-        const report = data?.games[game];
-        return [game, field === 'average' ? report?.trend.filter(row => row.day < data.today) ?? [] : report?.days ?? []];
+        const report = data.games[game];
+        const points = field === 'average' ? report?.trend : report?.days;
+        return [game, points?.filter(row => row.day < data.today) ?? []];
     });
     const validSeries = series.filter(([, rows]) => rows.some(row => row[field] != null));
     if (!validSeries.length) {
@@ -110,7 +147,7 @@ function chart(id, label, data, field) {
     const step = Math.max(1, Math.ceil(peak / 4));
     const x = i => rows.length === 1 ? (left + right) / 2 : left + i * (right - left) / (rows.length - 1);
     const y = value => bottom - value / (step * 4) * (bottom - top);
-    const svg = svgNode('svg', {width, height, viewBox: '0 0 ' + width + ' ' + height, role: 'img', 'aria-label': label});
+    const svg = svgNode('svg', {width, height, viewBox: '0 0 ' + width + ' ' + height, role: 'group', 'aria-label': label});
     for (let i = 0; i <= 4; i++) {
         const amount = i * step, at = y(amount);
         svg.append(svgNode('line', {x1: left, x2: right, y1: at, y2: at, stroke: '#dce4f0'}),
@@ -134,12 +171,67 @@ function chart(id, label, data, field) {
         if (pointCount === 1) group.append(svgNode('circle', {cx: first[0], cy: first[1], r: 4, fill: color}));
         svg.append(group);
     }
-    svg.append(svgNode('text', {x: left, y: 218}, displayDate(rows[0].day)),
-        svgNode('text', {x: right, y: 218, 'text-anchor': 'end'}, displayDate(rows.at(-1).day)));
-    root.append(svg);
+    if (rows.length === 1) {
+        svg.append(svgNode('text', {x: x(0), y: 218, 'text-anchor': 'middle'}, displayDate(rows[0].day)));
+    } else {
+        svg.append(svgNode('text', {x: left, y: 218}, displayDate(rows[0].day)),
+            svgNode('text', {x: right, y: 218, 'text-anchor': 'end'}, displayDate(rows.at(-1).day)));
+    }
+
+    const guide = svgNode('line', {y1: top, y2: bottom, class: 'chart-guide', visibility: 'hidden'});
+    const tip = document.createElement('div');
+    tip.className = 'chart-value-tip';
+    tip.hidden = true;
+    tip.setAttribute('aria-hidden', 'true');
+    svg.append(guide);
+    const hits = [];
+    let activeIndex = 0;
+    function hideTip() {
+        guide.setAttribute('visibility', 'hidden');
+        tip.hidden = true;
+    }
+    function showTip(index, details) {
+        guide.setAttribute('x1', x(index));
+        guide.setAttribute('x2', x(index));
+        guide.setAttribute('visibility', 'visible');
+        tip.textContent = details.join('\n');
+        tip.hidden = false;
+        tip.style.left = Math.max(0, Math.min(root.clientWidth - tip.offsetWidth, x(index) - tip.offsetWidth / 2)) + 'px';
+    }
+    rows.forEach(({day}, index) => {
+        const details = [displayDate(day) + ' UTC', ...validSeries.map(([game, points]) =>
+            games[game].name + ' ' + count(points[index]?.[field]))];
+        const start = index === 0 ? left : (x(index - 1) + x(index)) / 2;
+        const end = index === rows.length - 1 ? right : (x(index) + x(index + 1)) / 2;
+        const hit = svgNode('rect', {x: start, y: top, width: end - start, height: bottom - top, class: 'chart-hit',
+            role: 'button', tabindex: index === 0 ? 0 : -1, 'data-day': day, 'aria-label': details.join('. ')});
+        const show = () => showTip(index, details);
+        hit.onpointerenter = show;
+        hit.onclick = show;
+        hit.onfocus = () => {
+            hits[activeIndex].setAttribute('tabindex', '-1');
+            activeIndex = index;
+            hit.setAttribute('tabindex', '0');
+            show();
+        };
+        hit.onblur = hideTip;
+        hit.onkeydown = event => {
+            if (event.key === 'Escape') hideTip();
+            else if (event.key === 'Enter' || event.key === ' ') show();
+            else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                hits[Math.max(0, Math.min(hits.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1)))].focus();
+            } else return;
+            event.preventDefault();
+        };
+        hits.push(hit);
+        svg.append(hit);
+    });
+    svg.onpointerleave = hideTip;
+    root.append(svg, tip);
 }
 
 function renderCharts() {
+    if (!periodReport) return;
     chart('trend-chart', 'Seven-day rolling average of daily players by game', periodReport, 'average');
     chart('activity-chart', metrics[metric.value] + ' by UTC day and game', periodReport, metric.value);
 }
@@ -148,7 +240,7 @@ function renderPeriod() {
     const selected = selectedGames();
     totals('period-totals', periodReport);
     renderCharts();
-    const active = selected.flatMap(game => periodReport?.games[game]?.days.filter(row => row.visitors != null)
+    const active = selected.flatMap(game => periodReport?.games[game]?.days.filter(row => row.day >= periodReport.from && row.visitors != null)
         .map(row => ({...row, game})) ?? []);
     active.sort((a, b) => b.day.localeCompare(a.day));
     table('daily-counts', ['Date (UTC)', 'Game', ...Object.values(metrics), '7-day avg. players'], active.map(row => [
@@ -161,15 +253,14 @@ function renderPeriod() {
 function breakdowns(report, prefix = '') {
     const selected = selectedGames();
     for (const [id, labels, fields] of [
-        ['sources', ['Source', 'Medium / campaign'], ['source', row => [row.medium, row.campaign].filter(Boolean).join(' · ')]],
+        ['sources', ['Source'], ['source']],
         ['locations', ['Country', 'Region'], ['country', 'region']]
     ]) {
         const rows = selected.flatMap(game => report?.games[game]?.[id].map(row => ({...row, game})) ?? []);
-        rows.sort((a, b) => b.visits - a.visits);
         table(prefix + id, ['Game', ...labels, 'Visits', 'Visitors'], rows.map(row => [
-            games[row.game].name, ...fields.map(field => (typeof field === 'function' ? field(row) : row[field]) || '—'),
-            count(row.visits), count(row.visitors)
-        ]), selected.length ? 'No visits in this period.' : 'Select a game above.');
+            games[row.game].name, ...fields.map(field => row[field] || '—'),
+            row.visits, row.visitors
+        ]), selected.length ? 'No visits in this period.' : 'Select a game above.', true);
     }
 }
 
@@ -191,8 +282,9 @@ async function loadDay() {
     dayRequest?.abort();
     const request = dayRequest = new AbortController();
     const day = selectedDay ?? today;
-    renderDay();
-    byId('day-status').textContent = 'Loading daily summary…';
+    renderDayControls();
+    if (!dayReport) renderDay();
+    const finishLoading = beginAnalyticsLoad('day-loading');
     try {
         const report = await read({date: day}, request);
         if (request !== dayRequest) return;
@@ -201,15 +293,14 @@ async function loadDay() {
         byId('day-status').textContent = dayStatus(report);
     } catch (error) {
         if (!request.signal.aborted) byId('day-status').textContent = error.message;
+    } finally {
+        finishLoading();
     }
 }
 async function loadPeriod() {
     periodRequest?.abort();
     const request = periodRequest = new AbortController();
-    periodReport = null;
-    byId('period-caption').textContent = 'UTC activity';
-    renderPeriod();
-    byId('period-status').textContent = 'Loading period stats…';
+    const finishLoading = beginAnalyticsLoad('period-loading');
     try {
         const report = await read({days: period.value}, request);
         if (request !== periodRequest) return;
@@ -219,6 +310,8 @@ async function loadPeriod() {
         byId('period-status').textContent = unavailable(report);
     } catch (error) {
         if (!request.signal.aborted) byId('period-status').textContent = error.message;
+    } finally {
+        finishLoading();
     }
 }
 function chooseDay(day) {
@@ -247,7 +340,7 @@ let lastChartWidth;
 chartResize.observe(byId('trend-chart'));
 for (const input of checkboxes) input.addEventListener('change', () => {
     renderDay();
-    renderPeriod();
+    if (periodReport) renderPeriod();
     if (dayReport?.through === (selectedDay ?? today)) byId('day-status').textContent = dayStatus(dayReport);
     if (periodReport) byId('period-status').textContent = unavailable(periodReport);
 });

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>Game analytics</title>
-  <link rel="stylesheet" href="/assets/analytics.css">
+  <link rel="stylesheet" href="/assets/analytics.css"><script src="/assets/loading.js"></script>
   <script type="module" src="/assets/activity.mjs"></script>
 </head>
 <body class="hub"><main>
@@ -27,7 +27,7 @@
   <div class="report-grid">
     <section aria-labelledby="day-title">
       <div class="summary-header section-head">
-        <div><h2 id="day-title">Today</h2><p id="day-caption" class="subhead"></p></div>
+        <div><div id="day-loading" class="loading-anchor"><h2 id="day-title">Today</h2></div><p id="day-caption" class="subhead"></p></div>
         <div class="summary-actions">
           <div class="day-picker">
             <button type="button" id="previous-day" aria-label="Previous day">←</button>
@@ -50,7 +50,7 @@
     </section>
     <section aria-labelledby="period-title">
       <div class="section-head">
-        <div><h2 id="period-title">Full stats</h2><p id="period-caption" class="subhead">UTC activity</p></div>
+        <div><div id="period-loading" class="loading-anchor"><h2 id="period-title">Full stats</h2></div><p id="period-caption" class="subhead">UTC activity</p></div>
         <label>Period
           <select id="days">
             <option value="7">7 days</option>
@@ -64,13 +64,25 @@
       <p class="note">Visits count page loads. Visitors count distinct browsers per game. Starts and successful finishes count on the UTC day they happen, including daily and practice games. Shooting Blanks full reveals are excluded from finishes.</p>
     </section>
     <section aria-labelledby="trend-title">
-      <h2 id="trend-title">Daily player trend</h2>
+      <div class="chart-heading">
+        <h2 id="trend-title">Daily player trend</h2>
+        <span class="chart-info">
+          <button type="button" aria-label="About the daily player trend" aria-describedby="trend-info">i</button>
+          <span id="trend-info" role="tooltip">Each point averages seven completed UTC days. Hover or focus the chart for per-game counts. Use the arrow keys to move between dates.</span>
+        </span>
+      </div>
       <div id="trend-chart" class="activity-chart"></div>
       <p class="note">Seven-day rolling average of distinct daily players. Anagramish counts browsers that opened a game. Shooting Blanks and Triple Cross count browsers that started or solved a round. The chart uses completed UTC days.</p>
     </section>
     <section aria-labelledby="daily-title">
       <div class="section-head">
-        <h2 id="daily-title">Daily activity</h2>
+        <div class="chart-heading">
+          <h2 id="daily-title">Daily activity</h2>
+          <span class="chart-info">
+            <button type="button" aria-label="About daily activity" aria-describedby="daily-info">i</button>
+            <span id="daily-info" role="tooltip">Each point shows one completed UTC day for the selected metric. Hover or focus the chart for per-game counts. Use the arrow keys to move between dates.</span>
+          </span>
+        </div>
         <label>Metric
           <select id="activity-metric">
             <option value="visitors">Visitors</option>
@@ -81,7 +93,7 @@
         </label>
       </div>
       <div id="activity-chart" class="activity-chart"></div>
-      <p class="note">The last point is the current UTC day and may still be in progress.</p>
+      <p class="note">The chart ends with the last completed UTC day.</p>
       <details class="results">
         <summary>View daily counts</summary>
         <div id="daily-counts" class="table-scroll"></div>
@@ -91,7 +103,7 @@
       <section aria-labelledby="sources-title">
         <h2 id="sources-title">Traffic sources</h2>
         <div id="sources" class="table-scroll results"></div>
-        <p class="note">Campaign tags take priority over referring sites. Direct / unknown means the visit had no recorded source.</p>
+        <p class="note">Visits are grouped by source across campaigns. Direct / unknown means the visit had no recorded source.</p>
       </section>
       <section aria-labelledby="locations-title">
         <h2 id="locations-title">Visitor locations</h2>

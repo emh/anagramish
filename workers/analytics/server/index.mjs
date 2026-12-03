@@ -1,5 +1,6 @@
 import {activityReport, anagramishWords} from './activity.mjs';
 import activityScript from './activity-page.mjs.txt';
+import loadingScript from './loading.js.txt';
 import {ingestFeedback,feedbackPage} from './feedback.mjs';
 import {authorized} from './access.mjs';
 import dashboard from './dashboard.html';
@@ -96,6 +97,7 @@ export default {
    }
    if(path==='/shootingblanks') return asset(shootingPage);
    if(path==='/assets/analytics.css') return asset(stylesheet,'text/css');
+   if(path==='/assets/loading.js') return asset(loadingScript,'text/javascript');
    if(path==='/assets/activity.mjs') return asset(activityScript,'text/javascript');
    if(path==='/api/activity') {
     const today=new Date().toISOString().slice(0,10);

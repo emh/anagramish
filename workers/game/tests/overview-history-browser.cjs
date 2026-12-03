@@ -6,12 +6,13 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const origin = 'https://analytics.test/';
 const today = '2026-12-02';
 const yesterday = '2026-12-01';
+const earlier = '2026-11-30';
 const sources = {anagramish: 'search.test', shootingblanks: 'directory.test', triplecross: 'reddit.test'};
 const games = Object.keys(sources);
 
 async function run() {
     const server = resolve(__dirname, '../../analytics/server');
-    const [html, css, script] = await Promise.all(['overview.html', 'analytics.css', 'activity-page.mjs.txt']
+    const [html, css, script, loading] = await Promise.all(['overview.html', 'analytics.css', 'activity-page.mjs.txt', 'loading.js.txt']
         .map(file => readFile(resolve(server, file), 'utf8')));
     const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
         headless: true, args: ['--no-sandbox']});
@@ -21,20 +22,23 @@ async function run() {
         const requests = [];
         page.on('pageerror', error => errors.push(error.message));
         await page.clock.install({time: new Date(today + 'T03:00:00Z')});
-        await page.route('https://analytics.test/**', route => {
+        let delayedDate;
+        await page.route('https://analytics.test/**', async route => {
             const url = new URL(route.request().url());
             if (url.pathname === '/assets/analytics.css') return route.fulfill({contentType: 'text/css', body: css});
+            if (url.pathname === '/assets/loading.js') return route.fulfill({contentType: 'text/javascript', body: loading});
             if (url.pathname === '/assets/activity.mjs') return route.fulfill({contentType: 'text/javascript', body: script});
             if (url.pathname !== '/api/activity') return route.fulfill({contentType: 'text/html', body: html});
             const day = url.searchParams.get('date');
             requests.push(day ?? url.searchParams.get('days'));
+            if (day === yesterday && delayedDate) await delayedDate.promise;
             const rows = games.map((game, i) => {
                 const totals = {visitors: day === yesterday ? i + 1 : i + 10, visits: 19, starts: 11, finishes: 6};
                 return [game, {...totals,
-                    days: [yesterday, today].map(date => ({...totals, day: date})),
-                    trend: [{day: yesterday, average: i + 1}, {day: today, average: null}],
-                    sources: [{source: sources[game], visits: 5, visitors: 1}],
-                    locations: [{country: 'CA', region: 'British Columbia', visits: 2, visitors: 1}]
+                    days: [earlier, yesterday, today].map(date => ({...totals, day: date, visitors: date === today ? 9999 : totals.visitors})),
+                    trend: [{day: earlier, average: i + 2}, {day: yesterday, average: i + 1}, {day: today, average: 9999}],
+                    sources: [{source: sources[game], visits: [3, 11, 2][i], visitors: 1}],
+                    locations: [{country: ['US', 'CA', 'GB'][i], region: ['Oregon','British Columbia','England'][i], visits: 2, visitors: 1}]
                 }];
             });
             return route.fulfill({json: {today, from: day ?? '2026-11-05', through: day ?? today, games: Object.fromEntries(rows)}});
@@ -46,21 +50,62 @@ async function run() {
         assert.equal(await page.locator('#activity-chart g[data-game]').count(), 3);
         assert.equal(await page.locator('#next-day').isDisabled(), true);
         assert.match(await page.locator('#sources').innerText(), /reddit.test/);
+        for (const chart of ['trend-chart', 'activity-chart']) {
+            const hits = page.locator('#' + chart + ' [data-day]');
+            assert.deepEqual(await hits.evaluateAll(nodes => nodes.map(el => el.dataset.day)), [earlier, yesterday]);
+            await hits.last().hover();
+            const tip = page.locator('#' + chart + ' .chart-value-tip');
+            assert.match(await tip.innerText(), /Dec 1, 2026 UTC.*Anagramish.*Shooting Blanks.*Triple Cross/s);
+            await hits.first().focus();
+            await page.keyboard.press('ArrowRight');
+            assert.match(await tip.innerText(), /Dec 1, 2026 UTC/);
+            await page.keyboard.press('Escape');
+            assert.equal(await tip.isVisible(), false);
+        }
+        await page.getByRole('button', {name: 'About daily activity'}).hover();
+        assert.equal(await page.locator('#daily-info').isVisible(), true);
+        assert.doesNotMatch(await page.locator('#sources thead').innerText(), /Medium|Campaign/);
+        const sourceRows = page.locator('#sources tbody tr');
+        assert.match(await sourceRows.first().innerText(), /Shooting Blanks/, 'visits sort descending by default');
+        await page.locator('#sources').getByRole('button', {name: 'Visits', exact: true}).click();
+        assert.match(await sourceRows.first().innerText(), /Triple Cross/, 'visits sort numerically ascending');
+        await page.locator('#sources').getByRole('button', {name: 'Source', exact: true}).click();
+        assert.match(await sourceRows.first().innerText(), /directory.test/);
+        await page.locator('#locations').getByRole('button', {name: 'Country', exact: true}).click();
+        assert.match(await page.locator('#locations tbody tr').first().innerText(), /CA/);
+        assert.equal(await page.locator('#locations th[aria-sort]').getAttribute('aria-sort'), 'ascending');
         await page.getByRole('checkbox', {name: 'Triple Cross', exact: true}).uncheck();
         assert.equal(await page.locator('#trend-chart g[data-game]').count(), 2);
         assert.equal(await page.locator('#activity-chart g[data-game]').count(), 2);
         assert.doesNotMatch(await page.locator('#sources').innerText(), /reddit.test/);
         assert.doesNotMatch(await page.locator('#locations').innerText(), /Triple Cross/);
         assert.doesNotMatch(await page.locator('#day-totals').innerText(), /Triple Cross/);
+        const sectionPositions = () => page.evaluate(() => ['#day-totals', '#period-title'].map(id =>
+            document.querySelector(id).getBoundingClientRect().top + scrollY));
+        const before = await sectionPositions();
+        const spinner = page.locator('#day-loading .analytics-spinner');
+        await page.clock.pauseAt(new Date(today + 'T03:01:00Z'));
+        assert.equal(await page.locator('.analytics-spinner').count(), 0, 'fast requests leave no spinner');
+        delayedDate = Promise.withResolvers();
         await page.getByRole('button', {name:'Previous day'}).click();
+        await page.clock.runFor(249);
+        assert.equal(await spinner.count(), 0);
+        await page.clock.runFor(1);
+        assert.equal(await spinner.isVisible(), true);
+        assert.deepEqual(await sectionPositions(), before, 'spinner does not move other content');
+        assert.match(await page.locator('#day-totals').innerText(), /10/, 'previous data stays visible during refresh');
+        delayedDate.resolve();
         await page.locator('#day-totals td').getByText('1', {exact:true}).waitFor();
+        assert.equal(await spinner.count(), 0, 'spinner clears on completion');
+        await page.clock.resume();
         assert.equal(await page.locator('#summary-day').inputValue(), yesterday);
         assert.equal(new URL(page.url()).searchParams.get('date'), yesterday);
         assert.equal(requests.filter(value => value === '28').length, 1);
         await page.getByRole('button', {name:'Next day'}).click();
         await page.locator('#day-totals td').getByText('10', {exact:true}).waitFor();
+        const periodResponse = page.waitForResponse(response => new URL(response.url()).searchParams.get('days') === '7');
         await page.locator('#days').selectOption('7');
-        await page.locator('#activity-chart g[data-game]').last().waitFor({state:'attached'});
+        await periodResponse;
         assert.ok(requests.includes('7'));
         await page.locator('#activity-metric').selectOption('finishes');
         assert.equal(await page.locator('#activity-chart svg').getAttribute('aria-label'), 'Game finishes by UTC day and game');

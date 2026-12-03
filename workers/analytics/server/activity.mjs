@@ -13,7 +13,7 @@ const roundCounts = (table, player, finish, success = '') => `
     FROM ${table} WHERE ${finish} >= ?1 AND ${finish} < ?2 ${success}`;
 
 const anagramish = {
-    visits: `SELECT day, player, source, referrer, medium, campaign, country, region
+    visits: `SELECT day, player, source, referrer, country, region
         FROM events WHERE environment = ?3 AND day >= ?1 AND day < ?2 AND kind = 'visit'`,
     rounds: `SELECT day,player,CASE kind WHEN 'game_start' THEN 'start' WHEN 'game_complete' THEN 'finish' ELSE 'play' END AS kind
         FROM events WHERE environment = ?3 AND day >= ?1 AND day < ?2
@@ -27,7 +27,7 @@ const shooting = {
     first: 'SELECT date(MIN(visited_at)) AS day FROM visits',
     locations: 'visit_locations',
     visits: hasLocations => `SELECT date(v.visited_at) AS day, v.player_id AS player,
-        a.source, v.referrer_host AS referrer, a.medium, a.campaign,
+        a.source, v.referrer_host AS referrer,
         ${hasLocations ? 'l.country,l.region' : 'NULL AS country,NULL AS region'}
         FROM visits v LEFT JOIN visit_attribution a ON a.player_id=v.player_id AND a.visit_id=v.id
         ${hasLocations ? 'LEFT JOIN visit_locations l ON l.player_id=v.player_id AND l.visit_id=v.id' : ''}
@@ -39,12 +39,34 @@ const triple = {
     first: 'SELECT date(MIN(visited_at)) AS day FROM visits',
     locations: 'visit_attribution',
     visits: hasAttribution => `SELECT date(v.visited_at) AS day, v.visitor_id AS player,
-        ${hasAttribution ? 'a.source,a.medium,a.campaign,a.country,a.region' :
-          'NULL AS source,NULL AS medium,NULL AS campaign,NULL AS country,NULL AS region'},
+        ${hasAttribution ? 'a.source,a.country,a.region' :
+          'NULL AS source,NULL AS country,NULL AS region'},
         v.referrer_host AS referrer
         FROM visits v ${hasAttribution ? 'LEFT JOIN visit_attribution a ON a.visitor_id=v.visitor_id AND a.visit_id=v.visit_id' : ''}
         WHERE v.visited_at >= ?1 AND v.visited_at < ?2`
 };
+
+const sourceProviders = [
+    ['playlin', ['playin', 'playlin.io', 'playin.io']],
+    ['wordleverse', ['wordleverse.net']],
+    ['alldle', ['alldle.net']],
+    ['everydle', ['everydle.net']],
+    ['reddit', ['reddit.com']],
+    ['facebook', ['facebook.com']],
+    ['instagram', ['instagram.com']]
+];
+
+function sourceHost(column) {
+    const address = `replace(replace(replace(replace(${column},'https://',''),'http://',''),'?','/'),'#','/')`;
+    return `substr(${address},1,instr(${address} || '/','/')-1)`;
+}
+function matchesProvider(column, name, aliases) {
+    return `${column} IN ('${[name, ...aliases].join("','")}') OR
+        ${aliases.map(alias => `${column} GLOB '*.${alias}'`).join(' OR ')}`;
+}
+const providers = column => sourceProviders.map(([name, aliases]) =>
+    `WHEN ${matchesProvider(column, name, aliases)} THEN '${name}'`
+).join(' ');
 
 async function gameActivity(db, spec, {from, through, today, period, environment}) {
     if (!db) return null;
@@ -52,7 +74,9 @@ async function gameActivity(db, spec, {from, through, today, period, environment
         "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name=?"
     ).bind(spec.locations).first());
     const visits = typeof spec.visits === 'function' ? spec.visits(hasLocations) : spec.visits;
-    const start = period ? addDays(from, -6) : from;
+    // The chart spans the selected number of completed days. Period totals include today.
+    const chartFrom = period ? addDays(from, -1) : from;
+    const start = period ? addDays(chartFrom, -6) : from;
     const end = addDays(through, 1);
     const bounds = spec === anagramish ? [start, end, environment] : [dayStart(start), dayStart(end)];
     const fromParam = '?' + (bounds.length + 1);
@@ -63,12 +87,26 @@ async function gameActivity(db, spec, {from, through, today, period, environment
             COUNT(DISTINCT player) AS players FROM rounds GROUP BY day),
         dates AS (SELECT day FROM date_visits UNION SELECT day FROM date_rounds),
         traffic AS MATERIALIZED (SELECT * FROM visit_events WHERE day >= ${fromParam}),
-        sources AS (
-            SELECT COALESCE(NULLIF(source,''), CASE WHEN referrer IN ('emh.io','anagramish.com','www.anagramish.com')
-                THEN 'Same-site referrer' END, NULLIF(referrer,''), 'Direct / unknown') AS name,
-                NULLIF(medium,'') AS channel, NULLIF(campaign,'') AS campaign_name,
-                COUNT(*) AS visits, COUNT(DISTINCT player) AS visitors
-            FROM traffic GROUP BY name,channel,campaign_name ORDER BY visits DESC,name,channel,campaign_name LIMIT 50
+        source_labels AS (
+            SELECT player, lower(trim(COALESCE(source,''))) AS tag, lower(trim(COALESCE(referrer,''))) AS referrer
+            FROM traffic
+        ), source_hosts AS (
+            SELECT player, tag, referrer, ${sourceHost('tag')} AS tagged_host, ${sourceHost('referrer')} AS referrer_host
+            FROM source_labels
+        ), source_names AS (
+            SELECT player, CASE
+                WHEN ${matchesProvider('referrer_host', ...sourceProviders[0])} THEN 'playlin'
+                ${providers('tagged_host')}
+                WHEN tag <> '' THEN tag
+                ${providers('referrer_host')}
+                WHEN referrer_host IN ('emh.io','anagramish.com','www.anagramish.com') THEN 'Same-site referrer'
+                WHEN referrer_host GLOB 'www.*' THEN substr(referrer_host,5)
+                WHEN referrer_host <> '' THEN referrer_host
+                ELSE 'Direct / unknown' END AS name
+            FROM source_hosts
+        ), sources AS (
+            SELECT name, COUNT(*) AS visits, COUNT(DISTINCT player) AS visitors
+            FROM source_names GROUP BY name ORDER BY visits DESC,name LIMIT 50
         ), locations AS (
             SELECT COALESCE(NULLIF(country,''),'Unknown') AS country_name, NULLIF(region,'') AS region_name,
                 COUNT(*) AS visits, COUNT(DISTINCT player) AS visitors
@@ -83,7 +121,7 @@ async function gameActivity(db, spec, {from, through, today, period, environment
                 'visitors',COALESCE(v.visitors,0),'starts',COALESCE(r.starts,0),'finishes',COALESCE(r.finishes,0),
                 'players',COALESCE(r.players,0))) FROM dates LEFT JOIN date_visits v USING(day)
                 LEFT JOIN date_rounds r USING(day)) AS daily,
-            (SELECT json_group_array(json_object('source',name,'medium',channel,'campaign',campaign_name,
+            (SELECT json_group_array(json_object('source',name,
                 'visits',visits,'visitors',visitors)) FROM sources) AS sources,
             (SELECT json_group_array(json_object('country',country_name,'region',region_name,
                 'visits',visits,'visitors',visitors)) FROM locations) AS locations`).bind(...bounds, from);
@@ -93,11 +131,12 @@ async function gameActivity(db, spec, {from, through, today, period, environment
     const trackedFrom = coverage.results[0]?.day;
     const byDay = new Map(JSON.parse(daily).map(row => [row.day, row]));
     const days = [], trend = [];
-    if (period) for (let day = from; day <= through; day = addDays(day, 1)) {
+    if (period) for (let day = chartFrom; day <= through; day = addDays(day, 1)) {
         const tracked = byDay.get(day) ?? (trackedFrom && day >= trackedFrom ? emptyDay : null);
         days.push({day, ...tracked, ...(tracked ? {} : {players: null})});
+        if (day >= today) continue;
         const windowFrom = addDays(day, -6);
-        const average = day < today && trackedFrom && windowFrom >= trackedFrom
+        const average = trackedFrom && windowFrom >= trackedFrom
             ? Array.from({length: 7}, (_, i) => byDay.get(addDays(day, -i))?.players ?? 0)
                 .reduce((total, count) => total + count, 0) / 7
             : null;

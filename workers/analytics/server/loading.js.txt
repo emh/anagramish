@@ -1,0 +1,22 @@
+const activeAnalyticsLoaders = new WeakMap();
+
+function beginAnalyticsLoad(anchorId) {
+    const anchor = document.getElementById(anchorId);
+    activeAnalyticsLoaders.get(anchor)?.();
+    let spinner;
+    const timer = setTimeout(() => {
+        spinner = document.createElement('span');
+        spinner.className = 'analytics-spinner';
+        spinner.setAttribute('role', 'status');
+        spinner.setAttribute('aria-label', 'Loading');
+        anchor.append(spinner);
+    }, 250);
+
+    function finish() {
+        clearTimeout(timer);
+        spinner?.remove();
+        if (activeAnalyticsLoaders.get(anchor) === finish) activeAnalyticsLoaders.delete(anchor);
+    }
+    activeAnalyticsLoaders.set(anchor, finish);
+    return finish;
+}

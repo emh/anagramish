@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow"><title>Triple Cross analytics</title>
-  <link rel="stylesheet" href="/assets/analytics.css">
+  <link rel="stylesheet" href="/assets/analytics.css"><script src="/assets/loading.js"></script>
 </head>
 <body class="hub"><main>
   <nav class="site-switcher" aria-label="Analytics pages">
@@ -11,13 +11,13 @@
     <a href="/triplecross" aria-current="page">Triple Cross</a>
   </nav>
   <header>
-    <h1>Triple Cross analytics</h1>
+    <div id="report-loading" class="loading-anchor"><h1>Triple Cross analytics</h1></div>
     <form class="controls" action="/triplecross">
       <label>Activity date (UTC) <input name="date" id="date" type="date" required></label>
       <button type="submit" class="primary">Show report</button>
     </form>
   </header>
-  <p class="status" id="status" role="status">Loading analytics…</p>
+  <p class="status" id="status" role="status"></p>
   <div class="report-grid" id="report" hidden>
     <section><h2>Results by size</h2>
       <div class="table-scroll results"><table aria-label="Results by puzzle size">
@@ -80,5 +80,6 @@ async function load() {
     byId('status').textContent = '';
     byId('report').hidden = false;
 }
-load().catch(error => { byId('status').textContent = error.message; });
+const finishLoading = beginAnalyticsLoad('report-loading');
+load().catch(error => { byId('status').textContent = error.message; }).finally(finishLoading);
 </script></body></html>

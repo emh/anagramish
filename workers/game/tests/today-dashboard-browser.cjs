@@ -20,12 +20,14 @@ const assert=require('node:assert/strict');
  events.push({player:id(100),id:'visit:'+id(100),kind:'visit',occurred_at:now-3*86400000,day:new Date(now-3*86400000).toISOString().slice(0,10)});
  let legacy=false,empty=false,reportRequests=0,feedbackRequests=0;
  const html=(await readFile(resolve(root,'workers/analytics/server/dashboard.html'),'utf8')).replace('<option value="production">','<option value="production" selected>');
+ const loading=await readFile(resolve(__dirname,'../../analytics/server/loading.js.txt'),'utf8');
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  try{
   const page=await browser.newPage({viewport:{width:1280,height:1100}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>{
    const url=new URL(route.request().url());
+   if(url.pathname==='/assets/loading.js')return route.fulfill({contentType:'text/javascript',body:loading});
    if(url.pathname==='/api/feedback'){feedbackRequests++;return route.fulfill({json:{items:[],next_cursor:null}});}
    if(url.pathname==='/api/report'){
     reportRequests++;

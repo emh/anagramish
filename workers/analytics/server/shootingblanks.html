@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>Shooting Blanks analytics</title>
-  <link rel="stylesheet" href="/assets/analytics.css">
+  <link rel="stylesheet" href="/assets/analytics.css"><script src="/assets/loading.js"></script>
 </head>
 <body class="hub">
 <main>
@@ -16,7 +16,7 @@
     <a href="/triplecross">Triple Cross</a>
   </nav>
   <header>
-    <div><h1>Shooting Blanks analytics</h1><p class="subhead" id="range">Production activity · UTC</p></div>
+    <div><div id="report-loading" class="loading-anchor"><h1>Shooting Blanks analytics</h1></div><p class="subhead" id="range">Production activity · UTC</p></div>
     <div class="controls">
       <label>Period
         <select id="days">
@@ -30,7 +30,7 @@
       <button type="button" id="download" disabled>Download JSON</button>
     </div>
   </header>
-  <p class="status" id="status" role="status">Loading analytics…</p>
+  <p class="status" id="status" role="status"></p>
   <div class="report-grid" id="report" hidden>
     <section aria-labelledby="activity-heading">
       <h2 id="activity-heading">Phrase performance</h2>
@@ -51,7 +51,7 @@
       <h2 id="familiarity-heading">Have you heard this phrase before?</h2>
       <dl class="metrics results" id="feedback"></dl>
       <p class="note">Yes and No count answers from finished rounds. Total feedback also includes general comments.</p>
-      <div class="controls results"><button type="button" id="load-comments">Load written feedback</button></div>
+      <div class="controls results loading-anchor" id="comments-loading"><button type="button" id="load-comments">Load written feedback</button></div>
       <p class="status" id="comment-status" role="status"></p>
       <div id="comments"></div>
       <button type="button" id="more-comments" hidden>Load older comments</button>
@@ -193,7 +193,7 @@ async function loadComments(more = false) {
     byId('load-comments').disabled = true;
     byId('more-comments').disabled = true;
     byId('comment-status').className = 'status';
-    byId('comment-status').textContent = 'Loading comments…';
+    const finishLoading = beginAnalyticsLoad('comments-loading');
     try {
         const response = await fetch('/api/shootingblanks/feedback?' + params, {
             signal: request.signal, cache: 'no-store'
@@ -215,6 +215,7 @@ async function loadComments(more = false) {
         byId('comment-status').className = 'status error';
         byId('comment-status').textContent = 'Couldn’t load written feedback. Please try again.';
     } finally {
+        finishLoading();
         if (request === commentsRequest) {
             byId('load-comments').disabled = false;
             byId('more-comments').disabled = false;
@@ -252,19 +253,15 @@ function display(data) {
     ], 'No activity in this period.');
 }
 let summaryRetry;
-async function load() {
+async function load(finishLoading = beginAnalyticsLoad('report-loading')) {
     clearTimeout(summaryRetry);
     currentRequest?.abort();
-    resetComments();
     const request = new AbortController();
     currentRequest = request;
     currentReport = null;
     byId('refresh').disabled = true;
     byId('download').disabled = true;
-    byId('report').hidden = true;
-    byId('range').textContent = 'Production activity · UTC';
-    byId('status').className = 'status';
-    byId('status').textContent = 'Loading analytics…';
+    let retrying = false;
     try {
         const response = await fetch('/api/shootingblanks?days=' + byId('days').value, {
             signal: request.signal, cache: 'no-store'
@@ -273,11 +270,13 @@ async function load() {
         const data = await response.json();
         if (request !== currentRequest) return;
         if (response.status === 202 && data.pending) {
-            byId('status').textContent = data.message;
-            summaryRetry = setTimeout(load, 15000);
+            retrying = true;
+            summaryRetry = setTimeout(() => load(finishLoading), 15000);
             return;
         }
+        resetComments();
         display(data);
+        byId('status').className = 'status';
         currentReport = data;
         byId('status').textContent = '';
         byId('report').hidden = false;
@@ -287,6 +286,7 @@ async function load() {
         byId('status').className = 'status error';
         byId('status').textContent = 'Couldn’t load this report. Use Refresh to try again.';
     } finally {
+        if (!retrying) finishLoading();
         if (request === currentRequest) byId('refresh').disabled = false;
     }
 }
@@ -308,8 +308,8 @@ byId('download').addEventListener('click', () => {
 });
 byId('load-comments').addEventListener('click', () => loadComments());
 byId('more-comments').addEventListener('click', () => loadComments(true));
-byId('refresh').addEventListener('click', load);
-byId('days').addEventListener('change', load);
+byId('refresh').addEventListener('click', () => load());
+byId('days').addEventListener('change', () => load());
 load();
 </script>
 </body>
