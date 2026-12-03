@@ -106,11 +106,11 @@ async function gameActivity(db, spec, {from, through, today, period, environment
             FROM source_hosts
         ), sources AS (
             SELECT name, COUNT(*) AS visits, COUNT(DISTINCT player) AS visitors
-            FROM source_names GROUP BY name ORDER BY visits DESC,name LIMIT 50
+            FROM source_names GROUP BY name ORDER BY visits DESC,name
         ), locations AS (
             SELECT COALESCE(NULLIF(country,''),'Unknown') AS country_name, NULLIF(region,'') AS region_name,
                 COUNT(*) AS visits, COUNT(DISTINCT player) AS visitors
-            FROM traffic GROUP BY country_name,region_name ORDER BY visits DESC,country_name,region_name LIMIT 50
+            FROM traffic GROUP BY country_name,region_name ORDER BY visits DESC,country_name,region_name
         )
         SELECT
             (SELECT COUNT(*) FROM traffic) AS visits,

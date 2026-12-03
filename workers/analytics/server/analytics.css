@@ -102,8 +102,13 @@ th, td {
 th { color: var(--muted); font-style: italic; border-bottom-color: var(--line); }
 th:first-child, td:first-child { padding-left: 0; text-align: left; }
 th:last-child, td:last-child { padding-right: 0; }
-.text-cell, .breakdown :is(td, th):nth-last-child(n+3) { text-align: left; }
-.breakdown td:nth-last-child(n+3) { white-space: normal; overflow-wrap: anywhere; }
+.text-cell { text-align: left; }
+.breakdown table { table-layout: fixed; }
+.breakdown thead th:first-child { width: 31%; }
+.breakdown caption { color: var(--muted); text-align: left; font-size: 15px; font-style: italic; }
+.breakdown :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
+.breakdown .sort-column { max-width: 100%; overflow-wrap: inherit; }
+.breakdown th[scope="row"] { color: inherit; font-style: normal; border-bottom-color: var(--rule); }
 tbody tr:hover { background: var(--hover); }
 td a { text-decoration-color: var(--line); }
 td a:hover { text-decoration-color: currentColor; }

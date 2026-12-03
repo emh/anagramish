@@ -90,4 +90,12 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
     const attributed = await activityReport(env, {today, date: today});
     assert.equal(attributed.games.triplecross.sources[0].source, 'reddit');
     assert.equal(attributed.games.triplecross.locations[0].country, 'CA');
+
+    // A source or region below one game's top 50 still needs an accurate pivot cell.
+    await write(DB, [`WITH RECURSIVE series(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM series WHERE n<51)
+        INSERT INTO events(environment,day,kind,player,source,country,region)
+        SELECT 'production','2026-12-02','visit','a','source-' || n,'US','region-' || n FROM series`]);
+    const complete = (await activityReport(env, {today, date: today})).games.anagramish;
+    assert.equal(complete.sources.filter(row => row.source.startsWith('source-')).length, 51);
+    assert.equal(complete.locations.filter(row => row.country === 'US').length, 51);
 });

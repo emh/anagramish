@@ -35,12 +35,15 @@ async function run() {
             requests.push(day ?? url.searchParams.get('days'));
             if (day === yesterday && delayedDate) await delayedDate.promise;
             const rows = games.map((game, i) => {
+                if (game === 'triplecross' && url.searchParams.get('days') === '90') return [game, null];
                 const totals = {visitors: day === yesterday ? i + 1 : i + 10, visits: 19, starts: 11, finishes: 6};
                 return [game, {...totals,
                     days: [earlier, yesterday, today].map(date => ({...totals, day: date, visitors: date === today ? 9999 : totals.visitors})),
                     trend: [{day: earlier, average: i + 2}, {day: yesterday, average: i + 1}, {day: today, average: 9999}],
-                    sources: [{source: sources[game], visits: [3, 11, 2][i], visitors: 1}],
-                    locations: [{country: ['US', 'CA', 'GB'][i], region: ['Oregon','Newfoundland and Labrador','England'][i], visits: 2, visitors: 1}]
+                    sources: [{source: sources[game], visits: [3, 11, 2][i], visitors: 1},
+                        {source: 'playlin', visits: day ? 3 : 1234, visitors: day ? 1 : 127}],
+                    locations: [{country: ['US', 'CA', 'GB'][i], region: ['Oregon','Newfoundland and Labrador','England'][i], visits: 2, visitors: 1},
+                        {country: 'CA', region: 'Oregon', visits: 17 + i, visitors: 4 + i}]
                 }];
             });
             return route.fulfill({json: {today, from: day ?? '2026-11-05', through: day ?? today, games: Object.fromEntries(rows)}});
@@ -82,18 +85,37 @@ async function run() {
         assert.equal(await page.locator('#daily-info').isVisible(), true);
         assert.doesNotMatch(await page.locator('#sources thead').innerText(), /Medium|Campaign/);
         const sourceRows = page.locator('#sources tbody tr');
-        assert.match(await sourceRows.first().innerText(), /Shooting Blanks/, 'visits sort descending by default');
-        await page.locator('#sources').getByRole('button', {name: 'Visits', exact: true}).click();
-        assert.match(await sourceRows.first().innerText(), /Triple Cross/, 'visits sort numerically ascending');
+        assert.deepEqual(await page.locator('#sources thead th').allTextContents(),
+            ['Source', 'Anagramish', 'Shooting Blanks', 'Triple Cross']);
+        assert.equal(await page.locator('#sources caption').innerText(), 'Visits / visitors');
+        assert.equal(await page.locator('#locations caption').innerText(), 'Visitors / visits');
+        const sharedSource = sourceRows.filter({has: page.getByRole('rowheader', {name: 'playlin', exact: true})});
+        assert.equal(await sharedSource.count(), 1);
+        assert.deepEqual(await sharedSource.locator('td').allTextContents(), Array(3).fill('1,234 / 127'));
+        assert.match(await sourceRows.first().innerText(), /playlin/, 'default order uses combined visits');
+        const shootingColumn = page.locator('#sources').getByRole('button', {name: 'Shooting Blanks', exact: true});
+        await shootingColumn.click();
+        assert.match(await sourceRows.first().innerText(), /playlin/);
+        assert.deepEqual(await sourceRows.nth(1).locator('td').allTextContents(), ['0 / 0', '11 / 1', '0 / 0']);
+        await shootingColumn.click();
+        assert.match(await sourceRows.last().innerText(), /playlin/);
         await page.locator('#sources').getByRole('button', {name: 'Source', exact: true}).click();
         assert.match(await sourceRows.first().innerText(), /directory.test/);
-        await page.locator('#locations').getByRole('button', {name: 'Country', exact: true}).click();
-        assert.match(await page.locator('#locations tbody tr').first().innerText(), /CA/);
+        const locationRows = page.locator('#locations tbody tr');
+        assert.deepEqual(await locationRows.filter({hasText: 'CA · Oregon'}).locator('td').allTextContents(),
+            ['4 / 17', '5 / 18', '6 / 19']);
+        assert.deepEqual(await locationRows.filter({hasText: 'US · Oregon'}).locator('td').allTextContents(),
+            ['1 / 2', '0 / 0', '0 / 0']);
+        await page.locator('#locations').getByRole('button', {name: 'Location', exact: true}).click();
+        assert.match(await locationRows.first().innerText(), /CA/);
         assert.equal(await page.locator('#locations th[aria-sort]').getAttribute('aria-sort'), 'ascending');
+        await page.locator('#locations').getByRole('button', {name: 'Triple Cross', exact: true}).click();
         await page.getByRole('checkbox', {name: 'Triple Cross', exact: true}).uncheck();
         assert.equal(await page.locator('#trend-chart g[data-game]').count(), 2);
         assert.equal(await page.locator('#activity-chart g[data-game]').count(), 2);
         assert.equal(await comparisons.count(), 2);
+        assert.equal(await page.locator('#locations th[aria-sort]').count(), 0);
+        assert.deepEqual(await sharedSource.locator('td').allTextContents(), Array(2).fill('1,234 / 127'));
         assert.doesNotMatch(await page.locator('#sources').innerText(), /reddit.test/);
         assert.doesNotMatch(await page.locator('#locations').innerText(), /Triple Cross/);
         assert.doesNotMatch(await page.locator('#day-totals').innerText(), /Triple Cross/);
@@ -126,7 +148,11 @@ async function run() {
         assert.ok(requests.includes('7'));
         await page.locator('#activity-metric').selectOption('finishes');
         assert.equal(await page.locator('#activity-chart svg').getAttribute('aria-label'), 'Game finishes by UTC day and game');
+        await page.getByRole('checkbox', {name: 'Triple Cross', exact: true}).check();
         await page.getByText('Sources and locations', {exact: true}).click();
+        assert.deepEqual(await page.locator('#day-sources tbody tr').filter({hasText: 'playlin'}).locator('td').allTextContents(),
+            Array(3).fill('3 / 1'));
+        assert.equal(await page.locator('#day-locations caption').innerText(), 'Visitors / visits');
         await page.evaluate(() => document.fonts.ready);
         for (const width of [1920, 1280, 1024, 820, 375, 320]) {
             await page.setViewportSize({width, height: 800});
@@ -143,6 +169,11 @@ async function run() {
                 assert.ok(locations.y >= sources.y + sources.height, 'Tables stack on narrower screens');
             }
         }
+        await page.locator('#days').selectOption('90');
+        await sharedSource.getByRole('cell', {name: '—', exact: true}).waitFor();
+        for (const name of ['Anagramish', 'Shooting Blanks', 'Triple Cross'])
+            await page.getByRole('checkbox', {name, exact: true}).uncheck();
+        assert.match(await page.locator('#sources').innerText(), /Select a game/);
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

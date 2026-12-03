@@ -25,7 +25,7 @@ function selectedGames() {
     return checkboxes.filter(input => input.checked).map(input => input.value);
 }
 
-function table(id, headers, rows, empty = 'No activity in this period.', sortable = false) {
+function table(id, headers, rows, empty = 'No activity in this period.', pairCaption) {
     const root = byId(id);
     root.replaceChildren();
     if (!rows.length) {
@@ -38,12 +38,13 @@ function table(id, headers, rows, empty = 'No activity in this period.', sortabl
     const table = document.createElement('table');
     const section = root.closest('section[aria-labelledby]');
     table.setAttribute('aria-label', root.dataset.caption ?? byId(section.getAttribute('aria-labelledby')).textContent);
+    if (pairCaption) table.createCaption().textContent = pairCaption;
     const head = table.createTHead().insertRow();
-    const sort = tableSorts.get(id) ?? {index: headers.indexOf('Visits'), direction: 'descending'};
+    let sort = tableSorts.get(id);
     for (const [index, title] of headers.entries()) {
         const th = document.createElement('th');
         th.scope = 'col';
-        if (sortable) {
+        if (pairCaption) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'sort-column';
@@ -51,10 +52,8 @@ function table(id, headers, rows, empty = 'No activity in this period.', sortabl
             arrow.setAttribute('aria-hidden', 'true');
             button.append(title, arrow);
             button.onclick = () => {
-                sort.direction = sort.index === index
-                    ? (sort.direction === 'ascending' ? 'descending' : 'ascending')
-                    : (typeof rows[0][index] === 'number' ? 'descending' : 'ascending');
-                sort.index = index;
+                const descending = sort?.column === title ? sort.direction === 'ascending' : index > 0;
+                sort = {column: title, direction: descending ? 'descending' : 'ascending'};
                 tableSorts.set(id, sort);
                 renderRows();
             };
@@ -65,20 +64,32 @@ function table(id, headers, rows, empty = 'No activity in this period.', sortabl
     const body = table.createTBody();
     function renderRows() {
         let ordered = rows;
-        if (sortable) {
-            const {index, direction} = sort;
+        const index = sort ? headers.indexOf(sort.column) : -1;
+        if (index >= 0) {
             for (const cell of head.cells) cell.removeAttribute('aria-sort');
-            head.cells[index].setAttribute('aria-sort', direction);
+            head.cells[index].setAttribute('aria-sort', sort.direction);
             ordered = [...rows].sort((a, b) => {
                 const first = a[index], second = b[index];
-                const order = typeof first === 'number' ? first - second : first.localeCompare(second);
-                return direction === 'ascending' ? order : -order;
+                if (first == null || second == null) return Number(first == null) - Number(second == null);
+                const order = index === 0 ? first.localeCompare(second) : first[0] - second[0] || first[1] - second[1];
+                return (sort.direction === 'ascending' ? order : -order) || a[0].localeCompare(b[0]);
             });
         }
         body.replaceChildren();
         for (const values of ordered) {
             const row = body.insertRow();
-            for (const value of values) row.insertCell().append(typeof value === 'number' ? count(value) : value);
+            for (const [index, value] of values.entries()) {
+                if (pairCaption && index === 0) {
+                    const heading = document.createElement('th');
+                    heading.scope = 'row';
+                    heading.textContent = value;
+                    row.append(heading);
+                } else if (pairCaption) {
+                    row.insertCell().textContent = value ? value.map(count).join(' / ') : '—';
+                } else {
+                    row.insertCell().append(typeof value === 'number' ? count(value) : value);
+                }
+            }
         }
     }
     renderRows();
@@ -327,15 +338,27 @@ function renderPeriod() {
 
 function breakdowns(report, prefix = '') {
     const selected = selectedGames();
-    for (const [id, labels, fields] of [
-        ['sources', ['Source'], ['source']],
-        ['locations', ['Country', 'Region'], ['country', 'region']]
-    ]) {
-        const rows = selected.flatMap(game => report?.games[game]?.[id].map(row => ({...row, game})) ?? []);
-        table(prefix + id, ['Game', ...labels, 'Visits', 'Visitors'], rows.map(row => [
-            games[row.game].name, ...fields.map(field => row[field] || '—'),
-            row.visits, row.visitors
-        ]), selected.length ? 'No visits in this period.' : 'Select a game above.', true);
+    for (const id of ['sources', 'locations']) {
+        const sources = id === 'sources';
+        const groups = new Map();
+        for (const game of selected) {
+            for (const entry of report?.games[game]?.[id] ?? []) {
+                const key = sources ? entry.source : JSON.stringify([entry.country, entry.region]);
+                if (!groups.has(key)) {
+                    const label = sources ? entry.source : [entry.country, entry.region].filter(Boolean).join(' · ');
+                    groups.set(key, {label, visits: 0, cells: new Map()});
+                }
+                const group = groups.get(key);
+                group.visits += entry.visits;
+                group.cells.set(game, sources ? [entry.visits, entry.visitors] : [entry.visitors, entry.visits]);
+            }
+        }
+        const ordered = [...groups.values()].sort((a, b) => b.visits - a.visits || a.label.localeCompare(b.label));
+        const rows = ordered.map(({label, cells}) => [label, ...selected.map(game =>
+            report.games[game] ? cells.get(game) ?? [0, 0] : null)]);
+        const headers = [sources ? 'Source' : 'Location', ...selected.map(game => games[game].name)];
+        const empty = selected.length ? 'No visits recorded.' : 'Select a game above.';
+        table(prefix + id, headers, rows, empty, sources ? 'Visits / visitors' : 'Visitors / visits');
     }
 }
 
