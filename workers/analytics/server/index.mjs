@@ -1,3 +1,5 @@
+import {activityReport, anagramishWords} from './activity.mjs';
+import activityScript from './activity-page.mjs.txt';
 import {ingestFeedback,feedbackPage} from './feedback.mjs';
 import {authorized} from './access.mjs';
 import dashboard from './dashboard.html';
@@ -94,6 +96,21 @@ export default {
    }
    if(path==='/shootingblanks') return asset(shootingPage);
    if(path==='/assets/analytics.css') return asset(stylesheet,'text/css');
+   if(path==='/assets/activity.mjs') return asset(activityScript,'text/javascript');
+   if(path==='/api/activity') {
+    const today=new Date().toISOString().slice(0,10);
+    const dates=url.searchParams.getAll('date'), date=dates[0];
+    const days=Number(url.searchParams.get('days')??28);
+    if(dates.length>1||(date!==undefined&&!validOverviewDate(date,today))||![7,28,90].includes(days))
+     return json({error:'Choose a valid UTC date or a 7-, 28-, or 90-day period.'},400);
+    return json(await activityReport(env,{today,date,days}));
+   }
+   if(path==='/api/anagramish/words') {
+    const days=Number(url.searchParams.get('days')??28);
+    if(![7,28,90].includes(days)) return json({error:'Choose a 7-, 28-, or 90-day period.'},400);
+    if(!env.ANAGRAMISH_GAME_DB) return json({error:'Word pair data is unavailable.'},503);
+    return json(await anagramishWords(env.ANAGRAMISH_GAME_DB,new Date().toISOString().slice(0,10),days));
+   }
    if(path==='/api/overview') return await overview(url,env);
    if(path==='/api/history') {
     const data=await dailyHistory(env);

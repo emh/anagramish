@@ -247,3 +247,21 @@ body.hub {
 @media (max-width: 375px) {
     .summary-header .subhead { min-height: 3em; }
 }
+
+.hub .app-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    border: 0;
+    padding: 0;
+    margin: 0;
+}
+.hub .app-filter legend { color: #53627a; font-size: 13px; }
+.hub .app-filter label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.app-filter i { width: 18px; border-top: 3px solid #2459d3; }
+.app-filter [data-game="shootingblanks"] { border-top: 3px dashed #087260; }
+.app-filter [data-game="triplecross"] { border-top: 3px dotted #9b4327; }
+.hub .summary-header .day-picker { padding-right: 0; }
+.activity-chart { margin: 14px 0; }
+.activity-chart svg { display: block; width: 100%; height: auto; }
+.activity-chart text { fill: #53627a; font: 14px system-ui, sans-serif; }

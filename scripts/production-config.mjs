@@ -45,6 +45,7 @@ await writeFile('workers/game/wrangler.production.json', JSON.stringify({
 await writeFile('workers/analytics/wrangler.production.json', JSON.stringify({
     ...base, name:'analytics', d1_databases:[
         ...binding(analytics),
+        {binding:'ANAGRAMISH_GAME_DB', database_name:game.name, database_id:game.uuid},
         {binding:'SHOOTING_DB', database_name:shooting.name, database_id:shooting.uuid},
         {binding:'TRIPLECROSS_DB', database_name:triple.name, database_id:triple.uuid}
     ],

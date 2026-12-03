@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {Miniflare} from 'miniflare';
+import {activityReport, anagramishWords} from '../../analytics/server/activity.mjs';
+
+test('shared activity uses distinct browsers, UTC events, visit attribution, and successful finishes', async t => {
+    const bindings = ['DB', 'SHOOTING_DB', 'TRIPLECROSS_DB', 'ANAGRAMISH_GAME_DB'];
+    const worker = new Miniflare({modules: true, script: 'export default {}', d1Databases: bindings});
+    t.after(() => worker.dispose());
+    const [DB, SHOOTING_DB, TRIPLECROSS_DB, game] = await Promise.all(bindings.map(name => worker.getD1Database(name)));
+    const write = (db, sql) => db.batch(sql.map(statement => db.prepare(statement)));
+    await Promise.all([
+        write(DB, [
+            'CREATE TABLE events(environment,day,kind,mode,player,source,referrer,medium,campaign,country,region)',
+            `INSERT INTO events VALUES
+             ('production','2026-11-20','visit',NULL,'a',NULL,NULL,NULL,NULL,NULL,NULL),
+             ('production','2026-12-01','visit',NULL,'a','email','site.test','newsletter','launch','CA','British Columbia'),
+             ('production','2026-12-02','visit',NULL,'a',NULL,'reddit.test',NULL,NULL,'CA','British Columbia'),
+             ('production','2026-12-01','game_start','daily','a',NULL,NULL,NULL,NULL,NULL,NULL),
+             ('production','2026-12-01','game_play','daily','a',NULL,NULL,NULL,NULL,NULL,NULL),
+             ('production','2026-12-02','game_complete','daily','a',NULL,NULL,NULL,NULL,NULL,NULL),
+             ('preview','2026-12-02','visit',NULL,'b',NULL,NULL,NULL,NULL,NULL,NULL)`
+        ]),
+        write(SHOOTING_DB, [
+            'CREATE TABLE visits(id,player_id,referrer_host,visited_at)',
+            'CREATE TABLE visit_attribution(visit_id,player_id,source,medium,campaign)',
+            'CREATE TABLE visit_locations(visit_id,player_id,country,region)',
+            'CREATE TABLE games(player_id,started_at,finished_at,status,score)',
+            "INSERT INTO visits VALUES ('a','a','site.test','2026-11-20 00:00:00'),('b','a',NULL,'2026-12-01 10:00:00')",
+            "INSERT INTO visit_attribution VALUES ('b','a','forum','social',NULL)",
+            "INSERT INTO visit_locations VALUES ('b','a','US','Oregon')",
+            `INSERT INTO games VALUES
+             ('a','2026-11-30 23:59:59','2026-12-01 00:00:00','solved',20),
+             ('a','2026-12-01 00:00:00','2026-12-01 00:12:00','revealed',0),
+             ('a','2026-12-01 00:10:30','2026-12-01 00:11:00','solved',0)`
+        ]),
+        write(TRIPLECROSS_DB, [
+            'CREATE TABLE visits(visit_id,visitor_id,referrer_host,visited_at)',
+            'CREATE TABLE games(visitor_id,started_at,completed_at)',
+            'CREATE TABLE practice_games(visitor_id,started_at,completed_at)',
+            "INSERT INTO visits VALUES ('c','a','reddit.test','2026-12-02 00:00:00')",
+            "INSERT INTO games VALUES ('a','2026-12-01 23:59:59','2026-12-02 00:00:00')",
+            "INSERT INTO practice_games VALUES ('a','2026-12-02 00:00:00','2026-12-02 00:01:00')"
+        ]),
+        write(game, [
+            'CREATE TABLE sessions(pair,mode,hard,started_at,completed_at,seconds)',
+            `INSERT INTO sessions VALUES ('["stone","stare"]','practice',1,${Date.parse('2026-12-01')},${Date.parse('2026-12-02')},45),
+              ('["stone","stare"]','practice',1,${Date.parse('2026-11-01')},${Date.parse('2026-12-02')},75)`
+        ])
+    ]);
+    const env = {DB, SHOOTING_DB, TRIPLECROSS_DB};
+    const today = '2026-12-02';
+    const report = await activityReport(env, {today, days: 7});
+    assert.deepEqual(report.games.anagramish && Object.fromEntries(['visits','visitors','starts','finishes']
+        .map(key => [key, report.games.anagramish[key]])), {visits: 2, visitors: 1, starts: 1, finishes: 1});
+    assert.ok(report.games.anagramish.sources.some(row => row.source === 'email' && row.medium === 'newsletter'));
+    assert.deepEqual(report.games.anagramish.locations, [{country: 'CA', region: 'British Columbia', visits: 2, visitors: 1}]);
+    assert.deepEqual(report.games.shootingblanks.locations, [{country: 'US', region: 'Oregon', visits: 1, visitors: 1}]);
+    assert.equal(report.games.shootingblanks.finishes, 1);
+    assert.equal(report.games.triplecross.finishes, 2);
+    assert.equal(report.games.triplecross.locations[0].country, 'Unknown');
+    assert.equal(report.games.triplecross.sources[0].source, 'reddit.test');
+    assert.equal(report.games.shootingblanks.trend.at(-1).average, null);
+    assert.equal(report.games.anagramish.trend.at(-2).average, 1 / 7);
+
+    const day = await activityReport(env, {today, date: '2026-12-01'});
+    assert.equal(day.games.triplecross.finishes, 0);
+    assert.equal(day.games.shootingblanks.starts, 2);
+    assert.equal(day.games.shootingblanks.finishes, 1);
+    assert.equal(day.games.anagramish.finishes, 0);
+    assert.deepEqual((await anagramishWords(game, today, 7)).rows,
+        [{start_word: 'stone', end_word: 'stare', mode: 'practice', hard: 1, starts: 1, finishes: 2, avg_seconds: 60}]);
+
+    await write(TRIPLECROSS_DB, [
+        'CREATE TABLE visit_attribution(visitor_id,visit_id,source,medium,campaign,country,region)',
+        "INSERT INTO visit_attribution VALUES ('a','c','reddit','social','launch','CA','British Columbia')"
+    ]);
+    const attributed = await activityReport(env, {today, date: today});
+    assert.equal(attributed.games.triplecross.sources[0].source, 'reddit');
+    assert.equal(attributed.games.triplecross.locations[0].country, 'CA');
+});

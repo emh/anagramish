@@ -31,6 +31,7 @@ const assert=require('node:assert/strict');
   });
   const ready=()=>page.waitForFunction(()=>!document.querySelector('#report').hidden&&!document.querySelector('#refresh').disabled);
   await page.goto('http://127.0.0.1:4173/');await ready();
+  await page.locator('#anagramish-diagnostics > summary').click();
   await page.locator('#trend-chart .trend-day').last().waitFor();
   const last=report.player_trend.points.at(-1),latest=last.average_daily_players.toFixed(1);
   assert.equal(await page.locator('#trend-average').textContent(),latest);assert.ok(Number(latest)<100,'today spike excluded');

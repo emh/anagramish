@@ -33,14 +33,19 @@
   <p class="status" id="status" role="status">Loading analytics…</p>
   <div class="report-grid" id="report" hidden>
     <section aria-labelledby="activity-heading">
-      <h2 id="activity-heading">Game activity</h2>
+      <h2 id="activity-heading">Phrase performance</h2>
       <dl class="metrics results" id="metrics"></dl>
-      <p class="note">A visit is a page load. Visitors count distinct browsers. Each new round counts as a start, including practice and past daily puzzles. Summaries update about every five minutes.</p>
+      <p class="note">Summaries update about every five minutes.</p>
+    </section>
+    <section aria-labelledby="phrase-heading">
+      <h2 id="phrase-heading">Phrase results</h2>
+      <div class="table-scroll results" id="phrases"></div>
+      <p class="note">Up to 50 phrases with activity in this period. Yes and No are responses to the phrase familiarity question.</p>
     </section>
     <section aria-labelledby="mode-heading">
       <h2 id="mode-heading">Results by game mode</h2>
       <div class="table-scroll results" id="modes"></div>
-      <p class="note">A finish includes solving the phrase or watching the final letter appear. Average score and elapsed time use finished rounds, including a score of zero for a full reveal.</p>
+      <p class="note">Full reveals score zero. Average score and round time include solves and full reveals.</p>
     </section>
     <section aria-labelledby="familiarity-heading">
       <h2 id="familiarity-heading">Have you heard this phrase before?</h2>
@@ -50,16 +55,6 @@
       <p class="status" id="comment-status" role="status"></p>
       <div id="comments"></div>
       <button type="button" id="more-comments" hidden>Load older comments</button>
-    </section>
-    <section aria-labelledby="source-heading">
-      <h2 id="source-heading">Traffic sources</h2>
-      <div class="table-scroll results" id="sources"></div>
-      <p class="note">Up to 50 sources by visits. Campaign tags take priority over the referring website. Direct or unknown visits have no recorded source.</p>
-    </section>
-    <section aria-labelledby="phrase-heading">
-      <h2 id="phrase-heading">Phrase results</h2>
-      <div class="table-scroll results" id="phrases"></div>
-      <p class="note">Up to 50 phrases with activity in this period. Yes and No are responses to the phrase familiarity question.</p>
     </section>
     <section aria-labelledby="daily-heading">
       <h2 id="daily-heading">Daily activity</h2>
@@ -229,7 +224,6 @@ async function loadComments(more = false) {
 
 const starts = ['Starts', 'starts', count];
 const attempts = ['Guesses', 'attempts', count];
-const finishes = ['Finishes', 'finishes', count];
 const solved = ['Solved', 'solved', count];
 const revealed = ['Fully revealed', 'revealed', count];
 const avgScore = ['Avg. score', 'avg_score', score];
@@ -240,27 +234,21 @@ function display(data) {
     const range = data.from === data.day ? date(data.day) : date(data.from) + ' – ' + date(data.day);
     byId('range').textContent = range + ' · UTC';
     metricList('metrics', s, [
-        ['Visits', 'visits'], ['Visitors', 'visitors'], ['Games started', 'starts'], ['Guesses submitted', 'attempts'],
-        ['Games finished', 'finishes'], ['Phrases solved', 'solved'], ['Average score', 'avg_score', score],
-        ['Average finish time', 'avg_seconds', duration]
+        ['Guesses submitted', 'attempts'], ['Fully revealed', 'revealed'],
+        ['Average score', 'avg_score', score], ['Average round time', 'avg_seconds', duration]
     ]);
     table('modes', data.modes, [
-        ['Mode', 'mode', mode], starts, attempts, finishes, solved, revealed, avgScore, avgTime
+        ['Mode', 'mode', mode], starts, attempts, solved, revealed, avgScore, avgTime
     ], 'No game activity in this period.');
     metricList('feedback', s, [
         ['Feedback responses', 'feedback'], ['Yes', 'heard_yes'], ['No', 'heard_no']
     ]);
-    table('sources', data.sources, [
-        ['Source', 'source'], ['Medium', 'medium', null, true], ['Campaign', 'campaign', null, true],
-        ['Visits', 'visits', count], ['Visitors', 'visitors', count]
-    ], 'No visits in this period.');
     table('phrases', data.phrases, [
-        ['Phrase', 'phrase'], starts, attempts, finishes, solved, revealed, avgScore, avgTime,
+        ['Phrase', 'phrase'], starts, attempts, solved, revealed, avgScore, avgTime,
         ['Yes', 'heard_yes', count], ['No', 'heard_no', count]
     ], 'No phrase activity in this period.');
     table('daily', [...data.daily].sort((a, b) => b.day.localeCompare(a.day)), [
-        ['Date (UTC)', 'day'], ['Visits', 'visits', count], ['Visitors', 'visitors', count],
-        starts, attempts, finishes, avgScore, avgTime, ['Feedback', 'feedback', count]
+        ['Date (UTC)', 'day'], attempts, solved, revealed, avgScore, avgTime, ['Feedback', 'feedback', count]
     ], 'No activity in this period.');
 }
 let summaryRetry;
@@ -304,7 +292,11 @@ async function load() {
 }
 byId('download').addEventListener('click', () => {
     if (!currentReport) return;
-    const file = new Blob([JSON.stringify(currentReport, null, 2) + '\n'], {type: 'application/json'});
+    const {summary, daily, modes, phrases} = currentReport;
+    const solvedFinishes = row => ({...row, finishes: row.solved});
+    const report = {...currentReport, summary: solvedFinishes(summary),
+        daily: daily.map(solvedFinishes), modes: modes.map(solvedFinishes), phrases: phrases.map(solvedFinishes)};
+    const file = new Blob([JSON.stringify(report, null, 2) + '\n'], {type: 'application/json'});
     const url = URL.createObjectURL(file);
     const link = document.createElement('a');
     link.href = url;

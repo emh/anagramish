@@ -37,6 +37,7 @@ const assert=require('node:assert/strict');
    return route.fulfill({contentType:'text/html',body:html});
   });
   await page.goto('http://127.0.0.1:4173/');await page.locator('#report:not([hidden])').waitFor();
+  await page.locator('#anagramish-diagnostics > summary').click();
   assert.equal(await page.locator('#today-players').textContent(),'9');assert.equal(await page.locator('#today-completions').textContent(),'5');assert.equal(await page.locator('#today-feedback').textContent(),'3');
   assert.equal(await page.locator('#today-sources tbody tr').count(),1);
   await page.selectOption('#days','7');await page.waitForFunction(()=>document.querySelector('#period-title').textContent.includes('7 days'));

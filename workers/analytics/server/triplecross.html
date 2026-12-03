@@ -19,7 +19,12 @@
   </header>
   <p class="status" id="status" role="status">Loading analytics…</p>
   <div class="report-grid" id="report" hidden>
-    <section><h2>Game activity</h2><dl class="metrics" id="metrics"></dl></section>
+    <section><h2>Results by size</h2>
+      <div class="table-scroll results"><table aria-label="Results by puzzle size">
+        <thead><tr><th>Size</th><th>Started</th><th>Solved</th><th>Avg moves</th><th>Avg hints</th><th>Avg time</th></tr></thead>
+        <tbody id="size-results"></tbody>
+      </table></div>
+    </section>
     <section><h2>Puzzle activity</h2>
       <p class="note">Starts and completions count on the day they happen. The edition date identifies the daily puzzle played. Averages use completed rounds and active playing time.</p>
       <div class="table-scroll"><table aria-label="Puzzle activity">
@@ -27,16 +32,6 @@
         <tbody id="puzzles"></tbody>
       </table></div>
     </section>
-    <section><h2>Daily activity</h2><div class="table-scroll"><table aria-label="Last 14 days of activity">
-      <thead><tr><th>Activity date (UTC)</th><th>Page loads</th><th>Visitors</th><th>Started</th><th>Completed</th><th>Avg moves</th><th>Avg hints</th><th>Avg time</th></tr></thead>
-      <tbody id="daily"></tbody>
-    </table></div></section>
-    <section><h2>Page visits</h2><div class="table-scroll"><table aria-label="Page visits">
-      <thead><tr><th>Page</th><th>Page loads</th><th>Visitors</th></tr></thead><tbody id="pages"></tbody>
-    </table></div></section>
-    <section><h2>Traffic sources</h2><div class="table-scroll"><table aria-label="Top traffic sources">
-      <thead><tr><th>Referring site</th><th>Page loads</th><th>Visitors</th></tr></thead><tbody id="sources"></tbody>
-    </table></div></section>
   </div>
 </main>
 <script>
@@ -68,28 +63,20 @@ function rows(id, data, columns, empty) {
 async function load() {
     const response = await fetch('/api/triplecross?date=' + encodeURIComponent(day), {cache: 'no-store'});
     if (!response.ok) throw new Error(response.status === 400 ? 'Choose a valid activity date.' : 'Could not load Triple Cross analytics.');
-    const {summary, daily, puzzles, pages, sources} = await response.json();
-    for (const [label,value] of [
-        ['Page loads',count(summary.visits)], ['Visitors',count(summary.visitors)], ['Games started',count(summary.starts)],
-        ['Games completed',count(summary.finishes)], ['Avg moves',count(summary.avg_moves)],
-        ['Avg hints',count(summary.avg_hints)], ['Avg active time',time(summary.avg_elapsed_ms)]
-    ]) {
-        const group = document.createElement('div'), name = document.createElement('dt'), stat = document.createElement('dd');
-        group.className = 'metric'; name.textContent = label; stat.textContent = value;
-        group.append(name,stat); byId('metrics').append(group);
-    }
+    const {puzzles} = await response.json();
+    const bySize = Object.entries(sizes).map(([size, label]) => {
+        const games = puzzles.filter(p => p.size === Number(size));
+        const starts = games.reduce((total, p) => total + p.starts, 0);
+        const finishes = games.reduce((total, p) => total + p.finishes, 0);
+        const average = key => finishes
+            ? games.reduce((total, p) => total + (p[key] ?? 0) * p.finishes, 0) / finishes : null;
+        return [label, count(starts), count(finishes), count(average('avg_moves')),
+            count(average('avg_hints')), time(average('avg_elapsed_ms'))];
+    });
+    rows('size-results', bySize, 6, 'No puzzle activity.');
     rows('puzzles', puzzles.map(p => [sizes[p.size], p.mode === 'practice' ? 'Practice' : 'Daily', p.edition ?? '—',
         '#' + p.number, count(p.starts), count(p.finishes), count(p.avg_moves), count(p.avg_hints), time(p.avg_elapsed_ms)]),
         9, 'No puzzles started or completed on this date.');
-    rows('daily', daily.map(d => {
-        const link = document.createElement('a');
-        link.href = '?date=' + d.day;
-        link.textContent = d.day;
-        return [link, count(d.visits), count(d.visitors), count(d.starts), count(d.finishes),
-            count(d.avg_moves), count(d.avg_hints), time(d.avg_elapsed_ms)];
-    }), 8, 'No activity.');
-    rows('pages', pages.map(p => [p.page,count(p.visits),count(p.visitors)]), 3, 'No page visits.');
-    rows('sources', sources.map(s => [s.source,count(s.visits),count(s.visitors)]), 3, 'No traffic sources.');
     byId('status').textContent = '';
     byId('report').hidden = false;
 }

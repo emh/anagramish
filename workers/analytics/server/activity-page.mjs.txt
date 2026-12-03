@@ -1,0 +1,270 @@
+const games = {
+    anagramish: {name: 'Anagramish', color: '#2459d3', dash: ''},
+    shootingblanks: {name: 'Shooting Blanks', color: '#087260', dash: '9 5'},
+    triplecross: {name: 'Triple Cross', color: '#9b4327', dash: '2 6'}
+};
+const metrics = {visitors: 'Visitors', visits: 'Visits', starts: 'Game starts', finishes: 'Game finishes'};
+const metricKeys = Object.keys(metrics);
+const byId = id => document.getElementById(id);
+const picker = byId('summary-day');
+const period = byId('days');
+const metric = byId('activity-metric');
+const checkboxes = [...document.querySelectorAll('.app-filter input')];
+const number = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
+const date = new Intl.DateTimeFormat(undefined, {timeZone: 'UTC', dateStyle: 'medium'});
+const local = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'});
+const displayDate = day => date.format(Date.parse(day));
+const shiftDay = (day, offset) => new Date(Date.parse(day) + offset * 86_400_000).toISOString().slice(0, 10);
+const utcToday = () => new Date().toISOString().slice(0, 10);
+const count = value => value == null ? '—' : number.format(value);
+let selectedDay = new URL(location.href).searchParams.get('date');
+let today = utcToday(), dayReport, periodReport, dayRequest, periodRequest;
+
+function selectedGames() {
+    return checkboxes.filter(input => input.checked).map(input => input.value);
+}
+
+function table(id, headers, rows, empty = 'No activity in this period.') {
+    const root = byId(id);
+    root.replaceChildren();
+    if (!rows.length) {
+        const message = document.createElement('p');
+        message.className = 'empty';
+        message.textContent = empty;
+        root.append(message);
+        return;
+    }
+    const table = document.createElement('table');
+    table.setAttribute('aria-label', root.dataset.caption ?? root.closest('section').querySelector('h2').textContent);
+    const head = table.createTHead().insertRow();
+    for (const title of headers) {
+        const th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = title;
+        head.append(th);
+    }
+    const body = table.createTBody();
+    for (const values of rows) {
+        const row = body.insertRow();
+        for (const value of values) row.insertCell().append(value);
+    }
+    root.append(table);
+}
+
+function gameLink(id, day) {
+    const link = document.createElement('a');
+    link.href = '/' + id + (id === 'triplecross' && day ? '?date=' + day : '');
+    link.textContent = games[id].name;
+    return link;
+}
+
+function totals(id, report, day) {
+    table(id, ['Game', ...Object.values(metrics)], selectedGames().map(game => [
+        gameLink(game, day),
+        ...metricKeys.map(field => count(report?.games[game]?.[field]))
+    ]), 'Select a game above.');
+}
+
+function renderDay() {
+    const day = selectedDay ?? today;
+    picker.value = day;
+    picker.max = today;
+    byId('previous-day').disabled = day <= picker.min;
+    byId('next-day').disabled = day >= today;
+    byId('today').disabled = day === today;
+    byId('day-title').textContent = day === today ? 'Today' : day === shiftDay(today, -1) ? 'Yesterday' : 'Daily summary';
+    const end = Date.parse(day) + 86_400_000;
+    byId('day-caption').textContent = displayDate(day) + ' UTC · Ends ' + local.format(end) + ' local time';
+    const report = dayReport?.through === day ? dayReport : null;
+    totals('day-totals', report, day);
+    breakdowns(report, 'day-');
+}
+
+function svgNode(tag, attributes, text) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    if (text !== undefined) node.textContent = text;
+    return node;
+}
+
+function chart(id, label, data, field) {
+    const root = byId(id);
+    root.replaceChildren();
+    const series = selectedGames().map(game => {
+        const report = data?.games[game];
+        return [game, field === 'average' ? report?.trend.filter(row => row.day < data.today) ?? [] : report?.days ?? []];
+    });
+    const validSeries = series.filter(([, rows]) => rows.some(row => row[field] != null));
+    if (!validSeries.length) {
+        const message = document.createElement('p');
+        message.className = 'empty';
+        message.textContent = !series.length ? 'Select a game above.' : field === 'average'
+            ? 'A trend appears after seven completed days of tracking.' : 'No daily data to chart.';
+        root.append(message);
+        return;
+    }
+    const width = Math.max(245, root.clientWidth), height = 228;
+    const left = 44, right = width - 15, top = 14, bottom = 193;
+    const rows = validSeries[0][1];
+    const peak = Math.max(1, ...validSeries.flatMap(([, points]) => points.map(row => row[field] ?? 0)));
+    const step = Math.max(1, Math.ceil(peak / 4));
+    const x = i => rows.length === 1 ? (left + right) / 2 : left + i * (right - left) / (rows.length - 1);
+    const y = value => bottom - value / (step * 4) * (bottom - top);
+    const svg = svgNode('svg', {width, height, viewBox: '0 0 ' + width + ' ' + height, role: 'img', 'aria-label': label});
+    for (let i = 0; i <= 4; i++) {
+        const amount = i * step, at = y(amount);
+        svg.append(svgNode('line', {x1: left, x2: right, y1: at, y2: at, stroke: '#dce4f0'}),
+            svgNode('text', {x: left - 8, y: at + 4, 'text-anchor': 'end'}, count(amount)));
+    }
+    for (const [game, points] of validSeries) {
+        const {color, dash, name} = games[game];
+        const group = svgNode('g', {'data-game': game, 'aria-label': name});
+        let path = '', continued = false, first = null, pointCount = 0;
+        points.forEach((row, i) => {
+            const value = row[field];
+            if (value == null) { continued = false; return; }
+            const coord = [x(i), y(value)];
+            first ??= coord;
+            pointCount++;
+            path += (continued ? 'L' : 'M') + coord.join(',') + ' ';
+            continued = true;
+        });
+        group.append(svgNode('path', {d: path, stroke: color, 'stroke-dasharray': dash, 'stroke-width': 3,
+            'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none'}));
+        if (pointCount === 1) group.append(svgNode('circle', {cx: first[0], cy: first[1], r: 4, fill: color}));
+        svg.append(group);
+    }
+    svg.append(svgNode('text', {x: left, y: 218}, displayDate(rows[0].day)),
+        svgNode('text', {x: right, y: 218, 'text-anchor': 'end'}, displayDate(rows.at(-1).day)));
+    root.append(svg);
+}
+
+function renderCharts() {
+    chart('trend-chart', 'Seven-day rolling average of daily players by game', periodReport, 'average');
+    chart('activity-chart', metrics[metric.value] + ' by UTC day and game', periodReport, metric.value);
+}
+
+function renderPeriod() {
+    const selected = selectedGames();
+    totals('period-totals', periodReport);
+    renderCharts();
+    const active = selected.flatMap(game => periodReport?.games[game]?.days.filter(row => row.visitors != null)
+        .map(row => ({...row, game})) ?? []);
+    active.sort((a, b) => b.day.localeCompare(a.day));
+    table('daily-counts', ['Date (UTC)', 'Game', ...Object.values(metrics), '7-day avg. players'], active.map(row => [
+        row.day, games[row.game].name, ...metricKeys.map(field => count(row[field])),
+        count(periodReport.games[row.game].trend.find(point => point.day === row.day)?.average)
+    ]));
+    breakdowns(periodReport);
+}
+
+function breakdowns(report, prefix = '') {
+    const selected = selectedGames();
+    for (const [id, labels, fields] of [
+        ['sources', ['Source', 'Medium / campaign'], ['source', row => [row.medium, row.campaign].filter(Boolean).join(' · ')]],
+        ['locations', ['Country', 'Region'], ['country', 'region']]
+    ]) {
+        const rows = selected.flatMap(game => report?.games[game]?.[id].map(row => ({...row, game})) ?? []);
+        rows.sort((a, b) => b.visits - a.visits);
+        table(prefix + id, ['Game', ...labels, 'Visits', 'Visitors'], rows.map(row => [
+            games[row.game].name, ...fields.map(field => (typeof field === 'function' ? field(row) : row[field]) || '—'),
+            count(row.visits), count(row.visitors)
+        ]), selected.length ? 'No visits in this period.' : 'Select a game above.');
+    }
+}
+
+async function read(params, controller) {
+    const result = await fetch('/api/activity?' + new URLSearchParams(params), {signal: controller.signal});
+    if (!result.ok) throw new Error('Could not load analytics.');
+    return result.json();
+}
+function dayStatus(report) {
+    const selected = selectedGames();
+    return unavailable(report) || (selected.length && selected.every(game =>
+        metricKeys.every(key => !report.games[game]?.[key])) ? 'No activity for the selected games on this UTC date.' : '');
+}
+function unavailable(report) {
+    const missing = selectedGames().filter(game => !report.games[game]).map(game => games[game].name);
+    return missing.length ? 'Data unavailable for ' + missing.join(', ') + '.' : '';
+}
+async function loadDay() {
+    dayRequest?.abort();
+    const request = dayRequest = new AbortController();
+    const day = selectedDay ?? today;
+    renderDay();
+    byId('day-status').textContent = 'Loading daily summary…';
+    try {
+        const report = await read({date: day}, request);
+        if (request !== dayRequest) return;
+        dayReport = report;
+        renderDay();
+        byId('day-status').textContent = dayStatus(report);
+    } catch (error) {
+        if (!request.signal.aborted) byId('day-status').textContent = error.message;
+    }
+}
+async function loadPeriod() {
+    periodRequest?.abort();
+    const request = periodRequest = new AbortController();
+    periodReport = null;
+    byId('period-caption').textContent = 'UTC activity';
+    renderPeriod();
+    byId('period-status').textContent = 'Loading period stats…';
+    try {
+        const report = await read({days: period.value}, request);
+        if (request !== periodRequest) return;
+        periodReport = report;
+        byId('period-caption').textContent = displayDate(report.from) + ' – ' + displayDate(report.through) + ' UTC';
+        renderPeriod();
+        byId('period-status').textContent = unavailable(report);
+    } catch (error) {
+        if (!request.signal.aborted) byId('period-status').textContent = error.message;
+    }
+}
+function chooseDay(day) {
+    if (!day || day < picker.min || day > today) return;
+    selectedDay = day === today ? null : day;
+    const url = new URL(location.href);
+    if (selectedDay) url.searchParams.set('date', selectedDay);
+    else url.searchParams.delete('date');
+    if (url.href !== location.href) history.pushState(null, '', url);
+    loadDay();
+}
+picker.addEventListener('change', () => chooseDay(picker.value));
+byId('previous-day').onclick = () => chooseDay(shiftDay(picker.value, -1));
+byId('next-day').onclick = () => chooseDay(shiftDay(picker.value, 1));
+byId('today').onclick = () => chooseDay(today);
+byId('refresh').onclick = () => { loadDay(); loadPeriod(); };
+period.addEventListener('change', loadPeriod);
+metric.addEventListener('change', renderCharts);
+const chartResize = new ResizeObserver(entries => {
+    const width = entries[0].contentRect.width;
+    if (width === lastChartWidth) return;
+    lastChartWidth = width;
+    renderCharts();
+});
+let lastChartWidth;
+chartResize.observe(byId('trend-chart'));
+for (const input of checkboxes) input.addEventListener('change', () => {
+    renderDay();
+    renderPeriod();
+    if (dayReport?.through === (selectedDay ?? today)) byId('day-status').textContent = dayStatus(dayReport);
+    if (periodReport) byId('period-status').textContent = unavailable(periodReport);
+});
+addEventListener('popstate', () => {
+    selectedDay = new URL(location.href).searchParams.get('date');
+    loadDay();
+});
+if (selectedDay && (!/^\d{4}-\d{2}-\d{2}$/.test(selectedDay) ||
+    !Number.isFinite(Date.parse(selectedDay)) || selectedDay > today ||
+    selectedDay < picker.min || shiftDay(selectedDay, 0) !== selectedDay)) selectedDay = null;
+setInterval(() => {
+    const now = utcToday();
+    if (now !== today) {
+        today = now;
+        loadDay();
+        loadPeriod();
+    }
+}, 30_000);
+loadDay();
+loadPeriod();

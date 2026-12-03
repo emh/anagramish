@@ -6,505 +6,98 @@
   <meta name="robots" content="noindex,nofollow">
   <title>Game analytics</title>
   <link rel="stylesheet" href="/assets/analytics.css">
+  <script type="module" src="/assets/activity.mjs"></script>
 </head>
-<body class="hub">
-<main>
+<body class="hub"><main>
   <nav class="site-switcher" aria-label="Analytics pages">
     <a href="/" aria-current="page">Overview</a>
     <a href="/anagramish">Anagramish</a>
     <a href="/shootingblanks">Shooting Blanks</a>
     <a href="/triplecross">Triple Cross</a>
   </nav>
-  <header class="summary-header">
-    <div><h1>Game analytics</h1><p class="subhead" id="date">Today · UTC</p></div>
-    <div class="summary-controls">
-      <label for="summary-day">Summary date (UTC)</label>
-      <div class="summary-actions">
-        <div class="day-picker">
-          <button type="button" id="previous-day" aria-label="Previous day" title="Previous day">←</button>
-          <input id="summary-day" type="date" min="0001-01-01" required>
-          <button type="button" id="next-day" aria-label="Next day" title="Next day">→</button>
-          <span id="summary-spinner" role="status" aria-label="Loading summary" hidden></span>
-        </div>
-        <button type="button" id="today">Today</button>
-        <button type="button" class="primary" id="refresh">Refresh</button>
-      </div>
-    </div>
+  <header>
+    <h1>Game analytics</h1>
+    <fieldset class="app-filter">
+      <legend>Games</legend>
+      <label><input type="checkbox" value="anagramish" checked><i data-game="anagramish"></i>Anagramish</label>
+      <label><input type="checkbox" value="shootingblanks" checked><i data-game="shootingblanks"></i>Shooting Blanks</label>
+      <label><input type="checkbox" value="triplecross" checked><i data-game="triplecross"></i>Triple Cross</label>
+    </fieldset>
   </header>
-  <p class="status" id="status" role="status"></p>
-  <div class="site-grid">
-    <section aria-labelledby="anagramish-title">
-      <div class="section-head"><h2 id="anagramish-title">Anagramish</h2><a class="detail-link" href="/anagramish" aria-label="View Anagramish report">View report →</a></div>
-      <div id="anagramish"></div>
-    </section>
-    <section aria-labelledby="shootingblanks-title">
-      <div class="section-head"><h2 id="shootingblanks-title">Shooting Blanks</h2><a class="detail-link" href="/shootingblanks" aria-label="View Shooting Blanks report">View report →</a></div>
-      <div id="shootingblanks"></div>
-    </section>
-    <section aria-labelledby="triplecross-title">
-      <div class="section-head"><h2 id="triplecross-title">Triple Cross</h2><a class="detail-link" id="triple-link" href="/triplecross" aria-label="View Triple Cross report">View report →</a></div>
-      <div id="triplecross"></div>
-    </section>
-  </div>
-  <p class="note">Game counts include daily and practice rounds. Visitors count distinct browsers. Today’s totals update about every five minutes. Past dates are cached until midnight UTC.</p>
-  <section class="history" id="history" aria-labelledby="history-title">
-    <div class="section-head">
-      <h2 id="history-title">Last 14 complete days</h2>
-      <p class="history-range" id="history-range"></p>
-    </div>
-    <p class="status" id="history-status" role="status">Loading daily counts…</p>
-    <div id="history-results" hidden>
-      <div class="history-legends">
-        <ul aria-label="Stack segments, from bottom to top">
-          <li><button type="button" data-series="visitors" aria-pressed="true" aria-controls="history-chart"><i data-metric="visitors"></i>Visitors</button></li>
-          <li><button type="button" data-series="starts" aria-pressed="true" aria-controls="history-chart"><i data-metric="starts"></i>Games started</button></li>
-          <li><button type="button" data-series="finishes" aria-pressed="true" aria-controls="history-chart"><i data-metric="finishes"></i>Games finished</button></li>
-        </ul>
-        <ul aria-label="Games in each day">
-          <li><button type="button" data-series="anagramish" aria-pressed="true" aria-controls="history-chart"><i class="game-key"></i>Anagramish</button></li>
-          <li><button type="button" data-series="shootingblanks" aria-pressed="true" aria-controls="history-chart"><i class="game-key patterned"></i>Shooting Blanks</button></li>
-          <li><button type="button" data-series="triplecross" aria-pressed="true" aria-controls="history-chart"><i class="game-key dotted"></i>Triple Cross</button></li>
-        </ul>
-      </div>
-      <div class="history-chart" id="history-chart" role="group" aria-label="Daily counts by game"></div>
-      <p class="empty" id="history-empty" role="status" hidden>Select a game and a metric to show bars.</p>
-      <details class="history-counts">
-        <summary>View daily counts</summary>
-        <div class="table-scroll">
-          <table id="history-table" aria-label="Activity by UTC date and game">
-            <thead><tr><th scope="col">Date (UTC)</th><th scope="col" class="text-cell">Game</th><th scope="col">Visitors</th><th scope="col">Games started</th><th scope="col">Games finished</th></tr></thead>
-            <tbody></tbody>
-          </table>
+  <div class="report-grid">
+    <section aria-labelledby="day-title">
+      <div class="summary-header section-head">
+        <div><h2 id="day-title">Today</h2><p id="day-caption" class="subhead"></p></div>
+        <div class="summary-actions">
+          <div class="day-picker">
+            <button type="button" id="previous-day" aria-label="Previous day">←</button>
+            <input id="summary-day" type="date" aria-label="Activity date (UTC)" min="0001-01-01" required>
+            <button type="button" id="next-day" aria-label="Next day">→</button>
+          </div>
+          <button type="button" id="today">Today</button>
+          <button type="button" id="refresh">Refresh</button>
         </div>
+      </div>
+      <p id="day-status" class="status" role="status"></p>
+      <div id="day-totals" class="table-scroll"></div>
+      <details class="results">
+        <summary>View sources and locations for this day</summary>
+        <h3>Traffic sources</h3>
+        <div id="day-sources" class="table-scroll" data-caption="Daily traffic sources"></div>
+        <h3>Visitor locations</h3>
+        <div id="day-locations" class="table-scroll" data-caption="Daily visitor locations"></div>
       </details>
-      <div id="history-tooltip" class="history-tooltip" role="tooltip" hidden></div>
+    </section>
+    <section aria-labelledby="period-title">
+      <div class="section-head">
+        <div><h2 id="period-title">Full stats</h2><p id="period-caption" class="subhead">UTC activity</p></div>
+        <label>Period
+          <select id="days">
+            <option value="7">7 days</option>
+            <option value="28" selected>28 days</option>
+            <option value="90">90 days</option>
+          </select>
+        </label>
+      </div>
+      <p id="period-status" class="status" role="status"></p>
+      <div id="period-totals" class="table-scroll"></div>
+      <p class="note">Visits count page loads. Visitors count distinct browsers per game. Starts and successful finishes count on the UTC day they happen, including daily and practice games. Shooting Blanks full reveals are excluded from finishes.</p>
+    </section>
+    <section aria-labelledby="trend-title">
+      <h2 id="trend-title">Daily player trend</h2>
+      <div id="trend-chart" class="activity-chart"></div>
+      <p class="note">Seven-day rolling average of distinct daily players. Anagramish counts browsers that opened a game. Shooting Blanks and Triple Cross count browsers that started or solved a round. The chart uses completed UTC days.</p>
+    </section>
+    <section aria-labelledby="daily-title">
+      <div class="section-head">
+        <h2 id="daily-title">Daily activity</h2>
+        <label>Metric
+          <select id="activity-metric">
+            <option value="visitors">Visitors</option>
+            <option value="visits">Visits</option>
+            <option value="starts">Game starts</option>
+            <option value="finishes">Game finishes</option>
+          </select>
+        </label>
+      </div>
+      <div id="activity-chart" class="activity-chart"></div>
+      <p class="note">The last point is the current UTC day and may still be in progress.</p>
+      <details class="results">
+        <summary>View daily counts</summary>
+        <div id="daily-counts" class="table-scroll"></div>
+      </details>
+    </section>
+    <div class="site-grid">
+      <section aria-labelledby="sources-title">
+        <h2 id="sources-title">Traffic sources</h2>
+        <div id="sources" class="table-scroll results"></div>
+        <p class="note">Campaign tags take priority over referring sites. Direct / unknown means the visit had no recorded source.</p>
+      </section>
+      <section aria-labelledby="locations-title">
+        <h2 id="locations-title">Visitor locations</h2>
+        <div id="locations" class="table-scroll results"></div>
+        <p class="note">Locations come from coarse network data. Older Shooting Blanks and Triple Cross visits have no recorded location.</p>
+      </section>
     </div>
-  </section>
-</main>
-<script>
-const status = document.getElementById('status');
-const refresh = document.getElementById('refresh');
-const summarySpinner = document.getElementById('summary-spinner');
-const dateInput = document.getElementById('summary-day');
-const previousDay = document.getElementById('previous-day');
-const nextDay = document.getElementById('next-day');
-const todayButton = document.getElementById('today');
-const dayMs = 86400000;
-const historyEnvironment = document.documentElement.dataset.environment;
-const dayCacheKey = 'game-analytics:overview-days:v2:' + historyEnvironment;
-const formatter = new Intl.NumberFormat();
-const dateFormatter = new Intl.DateTimeFormat(undefined, {
-    timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
-});
-const metrics = [
-    ['visitors', 'Visitors'],
-    ['starts', 'Games started'],
-    ['finishes', 'Games finished'],
-    ['feedback', 'Feedback responses']
-];
-const tripleMetrics = [...metrics.slice(0, 3), ['visits', 'Page loads']];
-const siteMetrics = id => id === 'triplecross' ? tripleMetrics : metrics;
-let pendingTimer;
-let selectedDay = null; // A null selection follows Today through UTC midnight.
-let observedToday;
-let displayedDay;
-let summaryRequest;
-let dayCache;
-
-const utcToday = () => new Date().toISOString().slice(0, 10);
-
-function validDay(day, today) {
-    if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day < dateInput.min || day > today) return false;
-    const at = Date.parse(day + 'T00:00:00Z');
-    return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === day;
-}
-
-function shiftDay(day, delta) {
-    return new Date(Date.parse(day + 'T00:00:00Z') + delta * dayMs).toISOString().slice(0, 10);
-}
-
-function updateDateControls(day, today) {
-    dateInput.max = today;
-    dateInput.value = day;
-    previousDay.disabled = day === dateInput.min;
-    nextDay.disabled = todayButton.disabled = day === today;
-}
-
-function showDate(day, today) {
-    const date = dateFormatter.format(new Date(day + 'T00:00:00Z'));
-    document.getElementById('date').textContent = (day === today ? 'Today · ' : '') + date + ' UTC';
-}
-
-function selectDay(day) {
-    const today = utcToday();
-    if (!validDay(day, today)) {
-        dateInput.value = selectedDay || today;
-        return;
-    }
-    const next = day === today ? null : day;
-    if (next === selectedDay) return;
-    selectedDay = next;
-    const url = new URL(location.href);
-    if (selectedDay) url.searchParams.set('date', selectedDay);
-    else url.searchParams.delete('date');
-    history.pushState(null, '', url);
-    load();
-}
-
-function loadLocation() {
-    const url = new URL(location.href);
-    const day = url.searchParams.get('date');
-    const today = utcToday();
-    selectedDay = validDay(day, today) && day < today ? day : null;
-    if (!selectedDay && day !== null) {
-        url.searchParams.delete('date');
-        history.replaceState(null, '', url);
-    }
-    load();
-}
-
-function completeSnapshot(data, day, today) {
-    return data?.date === day && data.today === today && !data.pending && !data.anagramish_pending && !data.shooting_pending &&
-        ['anagramish', 'shootingblanks', 'triplecross'].every(site => siteMetrics(site).every(([key]) =>
-            Number.isSafeInteger(data[site]?.[key]) && data[site][key] >= 0));
-}
-
-function savedDays(today) {
-    if (dayCache?.today === today) return dayCache;
-    dayCache = {today, entries: []};
-    try {
-        const stored = JSON.parse(localStorage.getItem(dayCacheKey));
-        if (stored?.today === today && Array.isArray(stored.entries)) dayCache.entries = stored.entries.slice(-31);
-    } catch {}
-    return dayCache;
-}
-
-function showSite(id, stats, pending) {
-    const root = document.getElementById(id);
-    root.replaceChildren();
-    if (!stats && !pending) {
-        const note = document.createElement('p');
-        note.className = 'empty';
-        note.textContent = 'Totals for this day are unavailable.';
-        root.append(note);
-        return;
-    }
-    const list = document.createElement('dl');
-    list.className = 'metrics';
-    for (const [key, label] of siteMetrics(id)) {
-        const item = document.createElement('div');
-        item.className = 'metric';
-        const name = document.createElement('dt');
-        const value = document.createElement('dd');
-        name.textContent = label;
-        value.textContent = stats?.[key] == null ? '—' : formatter.format(stats[key]);
-        item.append(name, value);
-        list.append(item);
-    }
-    root.append(list);
-}
-
-async function load() {
-    const today = utcToday();
-    observedToday = today;
-    const historical = selectedDay !== null;
-    const day = selectedDay || today;
-    updateDateControls(day, today);
-    showDate(displayedDay || day, today);
-    clearTimeout(pendingTimer);
-    pendingTimer = undefined;
-    summaryRequest?.abort();
-    const request = new AbortController();
-    summaryRequest = request;
-    refresh.disabled = true;
-    status.className = 'status';
-    status.textContent = '';
-    try {
-        const cache = historical ? savedDays(today) : null;
-        let data = cache?.entries.find(entry => completeSnapshot(entry, day, today));
-        if (!data) {
-            summarySpinner.hidden = false;
-            const url = historical ? '/api/overview?date=' + day : '/api/overview';
-            const response = await fetch(url, {cache: 'no-store', signal: request.signal});
-            if (!response.ok) throw new Error();
-            data = await response.json();
-            if (request !== summaryRequest) return;
-            if (utcToday() !== today) { load(); return; }
-            if (historical && data.date !== day) throw new Error();
-            if (historical && completeSnapshot(data, day, today)) {
-                cache.entries.push({today, date: day, anagramish: data.anagramish, shootingblanks: data.shootingblanks, triplecross: data.triplecross});
-                cache.entries = cache.entries.slice(-31);
-                try { localStorage.setItem(dayCacheKey, JSON.stringify(cache)); } catch {}
-            }
-        }
-        if (data.pending) {
-            pendingTimer = setTimeout(load, 15000);
-            if (displayedDay) return;
-        } else if (!data.anagramish && !data.shootingblanks && !data.triplecross) {
-            throw new Error();
-        }
-        showSite('anagramish', data.anagramish, data.anagramish_pending);
-        showSite('shootingblanks', data.shootingblanks, data.shooting_pending);
-        showSite('triplecross', data.triplecross, false);
-        document.getElementById('triple-link').href = historical ? '/triplecross?date=' + day : '/triplecross';
-        if (data.anagramish || data.shootingblanks || data.triplecross) displayedDay = day;
-        showDate(day, today);
-    } catch {
-        if (request !== summaryRequest) return;
-        status.className = 'status error';
-        status.textContent = 'Couldn’t load activity for ' + day + ' UTC. Use Refresh to try again.';
-    } finally {
-        if (request === summaryRequest) {
-            summarySpinner.hidden = !pendingTimer;
-            refresh.disabled = false;
-        }
-    }
-}
-const historyKey = 'game-analytics:history:v2:' + historyEnvironment;
-const historyGames = [['anagramish', 'Anagramish'], ['shootingblanks', 'Shooting Blanks'], ['triplecross', 'Triple Cross']];
-const historyMetrics = metrics.slice(0, 3);
-const historyDate = new Intl.DateTimeFormat(undefined, {timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric'});
-const shortDate = new Intl.DateTimeFormat(undefined, {timeZone: 'UTC', month: 'numeric', day: 'numeric'});
-const weekday = new Intl.DateTimeFormat(undefined, {timeZone: 'UTC', weekday: 'short'});
-const historyStatus = document.getElementById('history-status');
-const historyResults = document.getElementById('history-results');
-const historyRange = document.getElementById('history-range');
-const historyLegend = document.querySelector('.history-legends');
-let historyData;
-let loadingHistory = false;
-let historyTimer;
-
-function yesterdayUTC() {
-    return new Date(Date.now() - dayMs).toISOString().slice(0, 10);
-}
-
-function validHistory(data, through) {
-    if (!['preview', 'production'].includes(historyEnvironment) || data?.environment !== historyEnvironment ||
-        data.through !== through || !Array.isArray(data.days) || data.days.length !== 14) return false;
-    const first = Date.parse(through + 'T00:00:00Z') - 13 * dayMs;
-    return data.days.every((row, i) => row?.day === new Date(first + i * dayMs).toISOString().slice(0, 10) &&
-        historyGames.every(([game]) => (game === 'triplecross' && row[game] === null) || historyMetrics.every(([key]) =>
-            Number.isSafeInteger(row[game]?.[key]) && row[game][key] >= 0)));
-}
-
-function chartElement(tag, className, text) {
-    const el = document.createElement(tag);
-    if (className) el.className = className;
-    if (text !== undefined) el.textContent = text;
-    return el;
-}
-
-const barPopup = document.getElementById('history-tooltip');
-let popupBar;
-let popupCloseTimer;
-
-function closeBarPopup() {
-    clearTimeout(popupCloseTimer);
-    popupBar?.removeAttribute('aria-describedby');
-    popupBar = null;
-    barPopup.hidden = true;
-}
-
-function positionBarPopup() {
-    if (!popupBar) return;
-    const bar = popupBar.getBoundingClientRect();
-    const width = document.documentElement.clientWidth;
-    const height = document.documentElement.clientHeight;
-    if (!popupBar.isConnected || bar.bottom <= 0 || bar.top >= height) {
-        closeBarPopup();
-        return;
-    }
-    const box = barPopup.getBoundingClientRect();
-    const gap = 8;
-    const chart = historyResults.getBoundingClientRect();
-    const center = bar.left + bar.width / 2;
-    const inset = chart.width >= box.width ? chart.left : gap;
-    const limit = chart.width >= box.width ? chart.right : width - gap;
-    const left = Math.max(inset, Math.min(center - box.width / 2, limit - box.width));
-    const above = bar.top - box.height - gap;
-    const top = above >= gap ? above : Math.min(bar.bottom + gap, height - box.height - gap);
-    barPopup.dataset.placement = above >= gap ? 'above' : 'below';
-    barPopup.style.setProperty('--tip-x', Math.max(10, Math.min(center - left, box.width - 10)) + 'px');
-    barPopup.style.left = left + 'px';
-    barPopup.style.top = Math.max(gap, top) + 'px';
-}
-
-function leaveBarPopup(event) {
-    if (!popupBar || event.pointerType === 'touch' || document.activeElement === popupBar) return;
-    if (popupBar.contains(event.relatedTarget) || barPopup.contains(event.relatedTarget)) return;
-    // Leave enough time to move from the bar onto the popup across their gap.
-    clearTimeout(popupCloseTimer);
-    popupCloseTimer = setTimeout(closeBarPopup, 160);
-}
-
-function bindBarPopup(bar, row, gameLabel, visibleMetrics) {
-    const date = dateFormatter.format(new Date(row.day + 'T00:00:00Z')) + ' UTC';
-    bar.setAttribute('aria-label', gameLabel + ', ' + date);
-    function open() {
-        clearTimeout(popupCloseTimer);
-        if (popupBar === bar) return;
-        closeBarPopup();
-        popupBar = bar;
-        const values = document.createElement('dl');
-        for (const [key, label] of visibleMetrics) {
-            values.append(chartElement('dt', '', label), chartElement('dd', '', formatter.format(row[bar.dataset.game][key])));
-        }
-        barPopup.replaceChildren(chartElement('strong', '', gameLabel), chartElement('small', '', date), values);
-        barPopup.hidden = false;
-        bar.setAttribute('aria-describedby', barPopup.id);
-        positionBarPopup();
-    }
-    bar.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') open(); });
-    bar.addEventListener('pointerleave', leaveBarPopup);
-    bar.addEventListener('focus', open);
-    bar.addEventListener('blur', () => { if (popupBar === bar) closeBarPopup(); });
-    bar.addEventListener('click', open);
-}
-
-barPopup.addEventListener('pointerenter', () => clearTimeout(popupCloseTimer));
-barPopup.addEventListener('pointerleave', leaveBarPopup);
-document.addEventListener('pointerdown', event => {
-    if (popupBar && !popupBar.contains(event.target) && !barPopup.contains(event.target)) closeBarPopup();
-});
-document.addEventListener('keydown', event => { if (event.key === 'Escape') closeBarPopup(); });
-window.addEventListener('resize', positionBarPopup);
-window.addEventListener('scroll', positionBarPopup, {capture: true, passive: true});
-
-function renderHistoryChart() {
-    closeBarPopup();
-    const chart = document.getElementById('history-chart');
-    chart.replaceChildren();
-    const enabled = new Set([...historyLegend.querySelectorAll('[aria-pressed="true"]')].map(button => button.dataset.series));
-    const games = historyGames.filter(([key]) => enabled.has(key));
-    const metrics = historyMetrics.filter(([key]) => enabled.has(key));
-    chart.hidden = !games.length || !metrics.length;
-    document.getElementById('history-empty').hidden = !chart.hidden;
-    if (chart.hidden) return;
-    const totals = historyData.days.flatMap(row => games.map(([game]) =>
-        metrics.reduce((total, [key]) => total + (row[game]?.[key] ?? 0), 0)));
-    const peak = Math.max(2, ...totals);
-    const unit = 10 ** Math.floor(Math.log10(peak / 2));
-    const maximum = 2 * unit * Math.ceil(peak / (2 * unit));
-    historyData.days.forEach((row, index) => {
-        if (index === 0 || index === 7) {
-            const scale = chartElement('div', 'history-scale' + (index === 7 ? ' repeat-scale' : ''));
-            scale.setAttribute('aria-hidden', 'true');
-            for (const value of [maximum, maximum / 2, 0]) scale.append(chartElement('span', '', formatter.format(value)));
-            chart.append(scale);
-        }
-        const date = new Date(row.day + 'T00:00:00Z');
-        const day = chartElement('div', 'history-day');
-        day.dataset.day = row.day;
-        const plot = chartElement('div', 'history-plot');
-        for (const [game, label] of games) {
-            if (!row[game]) continue;
-            const bar = chartElement('button', 'history-bar');
-            bar.type = 'button';
-            bar.dataset.game = game;
-            bar.classList.toggle('zero', metrics.every(([key]) => row[game][key] === 0));
-            for (const [key] of metrics) {
-                const count = row[game][key];
-                const segment = chartElement('span', '');
-                segment.dataset.metric = key;
-                segment.style.height = (count / maximum * 100) + '%';
-                bar.append(segment);
-            }
-            bindBarPopup(bar, row, label, metrics);
-            plot.append(bar);
-        }
-        const dateLabel = document.createElement('time');
-        dateLabel.dateTime = row.day;
-        dateLabel.append(chartElement('span', '', shortDate.format(date)), chartElement('span', 'history-weekday', weekday.format(date)));
-        day.append(plot, dateLabel);
-        chart.append(day);
-    });
-}
-
-function renderHistory(data) {
-    historyData = data;
-    renderHistoryChart();
-    const table = document.querySelector('#history-table tbody');
-    table.replaceChildren();
-    for (const row of data.days) {
-        for (const [game, label] of historyGames) {
-            const tr = document.createElement('tr');
-            const dateHeader = chartElement('th', '', row.day);
-            dateHeader.scope = 'row';
-            tr.append(dateHeader, chartElement('td', 'text-cell', label));
-            for (const [key] of historyMetrics) tr.append(chartElement('td', '', row[game] ? formatter.format(row[game][key]) : '—'));
-            table.append(tr);
-        }
-    }
-    const first = new Date(data.days[0].day + 'T00:00:00Z');
-    const last = new Date(data.through + 'T00:00:00Z');
-    historyRange.textContent = historyDate.formatRange(first, last) + ' · UTC';
-    historyStatus.textContent = data.days.some(row => !row.triplecross) ? 'Triple Cross counts are unavailable.' : '';
-    historyResults.hidden = false;
-}
-
-historyLegend.addEventListener('click', event => {
-    const button = event.target.closest('button[data-series]');
-    if (!button || !historyData) return;
-    button.setAttribute('aria-pressed', button.getAttribute('aria-pressed') === 'false' ? 'true' : 'false');
-    renderHistoryChart();
-});
-
-async function loadHistory() {
-    if (observedToday !== utcToday()) load();
-    if (loadingHistory) return;
-    clearTimeout(historyTimer);
-    const through = yesterdayUTC();
-    loadingHistory = true;
-    try {
-        if (historyData?.through === through && historyData.days.every(row => row.triplecross)) return;
-        closeBarPopup();
-        historyResults.hidden = true;
-        historyRange.textContent = '';
-        historyStatus.className = 'status';
-        historyStatus.textContent = 'Loading daily counts…';
-        let cached;
-        try { cached = JSON.parse(localStorage.getItem(historyKey)); } catch {}
-        if (validHistory(cached, through)) {
-            renderHistory(cached);
-            return;
-        }
-        const response = await fetch('/api/history', {cache: 'no-store'});
-        if (response.status === 202) {
-            historyStatus.textContent = 'Daily summaries are still updating. Checking again in a minute.';
-            return;
-        }
-        if (response.status !== 200) throw new Error();
-        const data = await response.json();
-        if (yesterdayUTC() !== through) return;
-        if (!validHistory(data, through)) throw new Error();
-        renderHistory(data);
-        if (data.days.every(row => row.triplecross)) {
-            try { localStorage.setItem(historyKey, JSON.stringify(data)); } catch {}
-        }
-    } catch {
-        historyStatus.className = 'status error';
-        historyStatus.textContent = 'Couldn’t load daily counts. Use Refresh to try again, or wait a minute.';
-    } finally {
-        loadingHistory = false;
-        const nextMidnight = dayMs - Date.now() % dayMs;
-        const delay = historyData?.through === through ? nextMidnight : Math.min(60000, nextMidnight);
-        historyTimer = setTimeout(loadHistory, yesterdayUTC() === through ? delay : 0);
-    }
-}
-
-refresh.addEventListener('click', () => { load(); loadHistory(); });
-dateInput.addEventListener('change', () => selectDay(dateInput.value));
-previousDay.addEventListener('click', () => selectDay(shiftDay(selectedDay || utcToday(), -1)));
-nextDay.addEventListener('click', () => selectDay(shiftDay(selectedDay || utcToday(), 1)));
-todayButton.addEventListener('click', () => selectDay(utcToday()));
-window.addEventListener('popstate', loadLocation);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) loadHistory(); });
-window.addEventListener('pageshow', event => { if (event.persisted) loadHistory(); });
-showSite('anagramish', null, true);
-showSite('shootingblanks', null, true);
-showSite('triplecross', null, true);
-loadLocation();
-loadHistory();
-</script>
-</body>
-</html>
+  </div>
+</main></body></html>
