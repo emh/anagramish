@@ -793,7 +793,7 @@ const renderPastGameLink = (date) => {
     return link;
 };
 
-const renderPastGame = async (app) => {
+const renderPastGame = (app) => {
     stopClock();
     killKeyboard();
 
@@ -822,27 +822,8 @@ const renderPastGame = async (app) => {
     const play = get('#past-play');
 
     if (!game) {
-        if (!isDataLoaded) {
-            get('#board-container').textContent = 'Loading...';
-            return;
-        }
-
-        let pair, puzzleNumber;
-        try {
-            ({pair,puzzleNumber}=await api('/api/puzzle?date='+encodeURIComponent(date)));
-            if(state.state!==STATES.PAST_GAME || state.pastGameKey!==date)return;
-        } catch(error) {
-            if(state.state===STATES.PAST_GAME && state.pastGameKey===date) {
-                get('#board-container').textContent='Unable to load puzzle.';
-                play.textContent='Retry';play.hidden=false;play.onclick=()=>render();
-            }
-            return;
-        }
-
-        get('#puzzle-number').textContent = `#${puzzleNumber} ${pair[0].toUpperCase()} ${pair[1].toUpperCase()}`;
         get('#past-details').textContent = 'Not played';
-        get('#board-container').appendChild(renderBoard(resetBoard(pair), pair, null));
-
+        play.disabled = !isDataLoaded;
         play.textContent = 'Play';
         play.hidden = false;
         play.addEventListener('click', () => startGame(false, date));
@@ -878,8 +859,14 @@ const renderHistory = (app) => {
 
     getHistoryDays(history).forEach((date) => {
         if (!history[date]) {
+            const play = set('a', { href: '#' }, 'play');
+            play.setAttribute('aria-label', `Play puzzle for ${date}`);
+            play.addEventListener('click', (event) => {
+                event.preventDefault();
+                startGame(false, date);
+            });
             list.appendChild(
-                set('div.history-entry.missed', {}, set('span.history-top', {}, renderPastGameLink(date), ' not played'))
+                set('div.history-entry.missed', {}, set('span.history-top', {}, `${date} not played. `, play))
             );
             return;
         }

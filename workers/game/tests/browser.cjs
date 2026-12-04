@@ -19,8 +19,14 @@ const assert=require('node:assert/strict');
  for(const word of ['hacks','shake','share']){await page.keyboard.type(word);await page.keyboard.press('Enter');await page.waitForFunction(w=>JSON.parse(localStorage.getItem('practice')).words.includes(w),word)}
  await page.getByText('Result saved.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Home',exact:true}).click();await page.getByRole('button',{name:'History',exact:true}).click();
- await page.locator('.history-date').first().click();await page.getByRole('button',{name:'Play',exact:true}).waitFor();
- await page.getByRole('button',{name:'Play',exact:true}).click();await page.waitForSelector('.board .current');
+ const missed=page.locator('.history-entry.missed').nth(1);
+ const date=(await missed.textContent()).slice(0,10);
+ assert.equal(await missed.textContent(),date+' not played. play');
+ assert.deepEqual(await missed.locator('a').allTextContents(),['play']);
+ const start=page.waitForRequest(r=>r.url().endsWith('/api/start'));
+ await missed.getByRole('link',{name:'Play puzzle for '+date}).click();
+ assert.equal((await start).postDataJSON().date,date);
+ await page.waitForSelector('.board .current');
  assert.equal(requested.some(url=>url.endsWith('/dictionary.txt')||url.endsWith('/pairs.txt')),false);
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);

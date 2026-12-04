@@ -477,7 +477,7 @@ h2 {
     content: "";
 }
 
-a.history-date {
+.history-entry a {
     color: inherit;
 }
 
