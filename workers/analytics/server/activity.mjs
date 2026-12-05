@@ -1,3 +1,4 @@
+import {cachedActivity, ActivityCacheBusy} from './activity-cache.mjs';
 import {overviewEnvironment} from './history.mjs';
 
 const dayMs = 86_400_000;
@@ -94,7 +95,7 @@ function weeklyQuery(db, spec, environment, start, end) {
         FROM classified WHERE week >= ${cutoff} GROUP BY week ORDER BY week`).bind(...bounds, start);
 }
 
-async function gameActivity(db, spec, {from, through, today, period, environment}) {
+async function gameActivity(db, spec, {from, through, today, period, environment}, weeklyRows) {
     if (!db) return null;
     const hasLocations = !spec.locations || Boolean(await db.prepare(
         "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name=?"
@@ -165,10 +166,7 @@ async function gameActivity(db, spec, {from, through, today, period, environment
             (SELECT json_group_array(json_object('country',country_name,'region',region_name,
                 'visits',visits,'visitors',visitors)) FROM locations) AS locations`).bind(...bounds, from);
     const first = spec === anagramish ? db.prepare(spec.first).bind(environment) : db.prepare(spec.first);
-    const statements = [query, first];
-    const startWeek = weekStart(from), endWeek = weekStart(today);
-    if (period) statements.push(weeklyQuery(db, spec, environment, startWeek, endWeek));
-    const [report, coverage, weekly] = await db.batch(statements);
+    const [report, coverage] = await db.batch([query, first]);
     const {daily, sources, locations, ...totals} = report.results[0];
     const trackedFrom = coverage.results[0]?.day;
     const byDay = new Map(JSON.parse(daily).map(row => [row.day, row]));
@@ -185,8 +183,9 @@ async function gameActivity(db, spec, {from, through, today, period, environment
         trend.push({day, average});
     }
     const weeks = [];
-    if (weekly) {
-        const counts = new Map(weekly.results.map(row => [row.week, row]));
+    if (period) {
+        const startWeek = weekStart(from), endWeek = weekStart(today);
+        const counts = new Map(weeklyRows.map(row => [row.week, row]));
         for (let week = startWeek; week < endWeek; week = addDays(week, 7)) {
             if (counts.has(week)) weeks.push(counts.get(week));
             else if (trackedFrom && trackedFrom <= addDays(week, 6))
@@ -201,7 +200,25 @@ export async function activityReport(env, {today, date, days}) {
         period: !date, today, environment: overviewEnvironment(env)};
     const games = [['anagramish', env.DB, anagramish], ['shootingblanks', env.SHOOTING_DB, shooting],
         ['triplecross', env.TRIPLECROSS_DB, triple]];
-    const results = await Promise.allSettled(games.map(([, db, spec]) => gameActivity(db, spec, range)));
+    const results = await Promise.allSettled(games.map(async ([id, db, spec]) => {
+        if (!db) return null;
+        const prefix = range.environment + '/' + id + '/';
+        const key = prefix + (date ? 'day/' + date : 'period/' + days);
+        const ttl = date && date < today ? dayMs : 300_000;
+        return cachedActivity(env.DB, key, today, ttl, async () => {
+            let weeklyRows;
+            if (range.period) {
+                const end = weekStart(today);
+                weeklyRows = await cachedActivity(env.DB, prefix + 'weeks', end, 7 * dayMs, async () => {
+                    const start = addDays(end, -13 * 7);
+                    return (await weeklyQuery(db, spec, range.environment, start, end).all()).results;
+                });
+            }
+            return gameActivity(db, spec, range, weeklyRows);
+        });
+    }));
+    if (results.some(result => result.status === 'rejected' && result.reason instanceof ActivityCacheBusy))
+        return {pending: true};
     return {today, from: range.from, through: range.through, games: Object.fromEntries(results.map((result, i) => {
         const id = games[i][0];
         if (result.status === 'rejected') console.error(id + ' activity unavailable', result.reason?.message);

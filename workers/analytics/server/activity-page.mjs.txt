@@ -427,9 +427,14 @@ function breakdowns(report, prefix = '') {
 }
 
 async function read(params, controller) {
-    const result = await fetch('/api/activity?' + new URLSearchParams(params), {signal: controller.signal});
-    if (!result.ok) throw new Error('Could not load analytics.');
-    return result.json();
+    const url = '/api/activity?' + new URLSearchParams(params);
+    for (let attempt = 0; attempt < 8; attempt++) {
+        const result = await fetch(url, {signal: controller.signal});
+        if (!result.ok) throw new Error('Could not load analytics.');
+        if (result.status !== 202) return result.json();
+        await new Promise(resolve => setTimeout(resolve, Math.min(500 * 2 ** attempt, 5000)));
+    }
+    throw new Error('Analytics is still updating. Refresh to try again.');
 }
 function dayStatus(report) {
     const selected = selectedGames();

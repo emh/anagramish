@@ -115,7 +115,8 @@ export default {
     const days=Number(url.searchParams.get('days')??28);
     if(dates.length>1||(date!==undefined&&!validOverviewDate(date,today))||![7,28,90].includes(days))
      return json({error:'Choose a valid UTC date or a 7-, 28-, or 90-day period.'},400);
-    return json(await activityReport(env,{today,date,days}));
+    const data=await activityReport(env,{today,date,days});
+    return json(data,data.pending?202:200);
    }
    if(path==='/api/anagramish/words') {
     const days=Number(url.searchParams.get('days')??28);

@@ -50,6 +50,13 @@
       "when": 1795746025007,
       "tag": "0006_overview_day_cache",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796513393193,
+      "tag": "0007_activity_cache",
+      "breakpoints": true
     }
   ]
 }

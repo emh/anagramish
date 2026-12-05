@@ -37,3 +37,8 @@ export const feedback = sqliteTable('feedback', {
 export const feedbackDailyCounts = sqliteTable('feedback_daily_counts', {
  environment:text('environment').notNull(),day:text('day').notNull(),submissions:integer('submissions').notNull().default(0)
 },t=>[primaryKey({columns:[t.environment,t.day]})]);
+
+export const activityCache = sqliteTable('analytics_activity_cache', {
+ key:text('key').primaryKey(), generation:text('generation'), payload:text('payload'), expiresAt:integer('expires_at').notNull().default(0),
+ leaseToken:text('lease_token'), leaseUntil:integer('lease_until').notNull().default(0)
+});

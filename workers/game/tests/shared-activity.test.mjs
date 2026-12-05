@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {Miniflare} from 'miniflare';
@@ -8,6 +9,7 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
     const worker = new Miniflare({modules: true, script: 'export default {}', d1Databases: bindings});
     t.after(() => worker.dispose());
     const [DB, SHOOTING_DB, TRIPLECROSS_DB, game] = await Promise.all(bindings.map(name => worker.getD1Database(name)));
+    await DB.prepare(await readFile(new URL('../../analytics/drizzle/0007_activity_cache.sql', import.meta.url), 'utf8')).run();
     const write = (db, sql) => db.batch(sql.map(statement => db.prepare(statement)));
     await Promise.all([
         write(DB, [
@@ -52,9 +54,24 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
               ('["stone","stare"]','practice',1,${Date.parse('2026-11-01')},${Date.parse('2026-12-02')},75)`
         ])
     ]);
-    const env = {DB, SHOOTING_DB, TRIPLECROSS_DB};
+    const reads = {weekly: 0, reports: 0};
+    function observed(db) {
+        return {
+            prepare(sql) {
+                if (sql.includes('player_weeks AS')) reads.weekly++;
+                if (sql.includes('WITH visit_events AS')) reads.reports++;
+                return db.prepare(sql);
+            },
+            batch: statements => db.batch(statements)
+        };
+    }
+    const env = {DB: observed(DB), SHOOTING_DB: observed(SHOOTING_DB), TRIPLECROSS_DB: observed(TRIPLECROSS_DB)};
     const today = '2026-12-02';
+    const concurrent = await Promise.all(Array.from({length: 3}, () => activityReport(env, {today, days: 7})));
     const report = await activityReport(env, {today, days: 7});
+    for (const response of concurrent) {
+        if (!response.pending) assert.deepEqual(response, report);
+    }
     assert.deepEqual(report.games.anagramish && Object.fromEntries(['visits','visitors','starts','finishes']
         .map(key => [key, report.games.anagramish[key]])), {visits: 2, visitors: 1, starts: 1, finishes: 1});
     assert.ok(report.games.anagramish.sources.some(row => row.source === 'email'));
@@ -70,7 +87,21 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
 
     assert.deepEqual(report.games.anagramish.weeks, [{week: '2026-11-23', newPlayers: 1, returningPlayers: 1}]);
 
+    assert.deepEqual(reads, {weekly: 3, reports: 3});
+    assert.deepEqual(await activityReport(env, {today, days: 7}), report);
+    assert.deepEqual(reads, {weekly: 3, reports: 3});
+    for (const days of [28, 90]) {
+        const other = await activityReport(env, {today, days});
+        assert.deepEqual(other.games.anagramish.weeks.at(-1), report.games.anagramish.weeks.at(-1));
+    }
+    assert.deepEqual(reads, {weekly: 3, reports: 9});
+    await DB.prepare("UPDATE analytics_activity_cache SET expires_at=0 WHERE key LIKE '%/period/7'").run();
+    assert.deepEqual(await activityReport(env, {today, days: 7}), report);
+    assert.deepEqual(reads, {weekly: 3, reports: 12});
+
     const day = await activityReport(env, {today, date: '2026-12-01'});
+    assert.deepEqual(await activityReport(env, {today, date: '2026-12-01'}), day);
+    assert.deepEqual(reads, {weekly: 3, reports: 15});
     assert.equal(day.games.triplecross.finishes, 0);
     assert.equal(day.games.shootingblanks.starts, 2);
     assert.equal(day.games.shootingblanks.finishes, 1);
@@ -93,6 +124,7 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
         'CREATE TABLE visit_attribution(visitor_id,visit_id,source,medium,campaign,country,region)',
         "INSERT INTO visit_attribution VALUES ('a','c','reddit','social','launch','CA','British Columbia')"
     ]);
+    await DB.prepare("DELETE FROM analytics_activity_cache WHERE key LIKE '%/day/2026-12-02'").run();
     const attributed = await activityReport(env, {today, date: today});
     assert.equal(attributed.games.triplecross.sources[0].source, 'reddit');
     assert.equal(attributed.games.triplecross.locations[0].country, 'CA');
@@ -101,10 +133,12 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
     await write(DB, [`WITH RECURSIVE series(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM series WHERE n<51)
         INSERT INTO events(environment,day,kind,player,source,country,region)
         SELECT 'production','2026-12-02','visit','a','source-' || n,'US','region-' || n FROM series`]);
+    await DB.prepare("DELETE FROM analytics_activity_cache WHERE key LIKE '%/day/2026-12-02'").run();
     const complete = (await activityReport(env, {today, date: today})).games.anagramish;
     assert.equal(complete.sources.filter(row => row.source.startsWith('source-')).length, 51);
     assert.equal(complete.locations.filter(row => row.country === 'US').length, 51);
 
+    const previousWeekReads = reads.weekly;
     const arrivalDay = '2026-12-12';
     const sequence = [
         ['2026-12-11 23:58:00', 'one', 'old.reddit.com'],
@@ -148,4 +182,5 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
             assert.equal(game.visitors, 2);
         }
     }
+    assert.equal(reads.weekly, previousWeekReads + 3, 'new UTC week rebuilds each weekly snapshot');
 });
