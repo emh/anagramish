@@ -38,7 +38,8 @@ async function run() {
                 if (game === 'triplecross' && url.searchParams.get('days') === '90') return [game, null];
                 const totals = {visitors: day === yesterday ? i + 1 : i + 10, visits: 19, starts: 11, finishes: 6};
                 return [game, {...totals,
-                    days: [earlier, yesterday, today].map(date => ({...totals, day: date, visitors: date === today ? 9999 : totals.visitors})),
+                    days: [earlier, yesterday, today].map(date => ({...totals, day: date, players: i + 9, visitors: date === today ? 9999 : totals.visitors})),
+                    weeks: [{week: '2026-11-23', newPlayers: 5 + i, returningPlayers: 12}],
                     trend: [{day: earlier, average: i + 2}, {day: yesterday, average: i + 1}, {day: today, average: 9999}],
                     sources: [{source: sources[game], visits: [3, 11, 2][i], visitors: 1},
                         {source: 'playlin', visits: day ? 3 : 1234, visitors: day ? 1 : 127}],
@@ -49,19 +50,31 @@ async function run() {
             return route.fulfill({json: {today, from: day ?? '2026-11-05', through: day ?? today, games: Object.fromEntries(rows)}});
         });
         await page.goto(origin);
-        await page.locator('#trend-chart g[data-game]').last().waitFor({state:'attached'});
+        await page.locator('#activity-chart g[data-game]').last().waitFor({state:'attached'});
         await page.locator('#day-totals td').getByText('10', {exact: true}).waitFor();
         const fullStats = page.getByRole('region', {name:'Full stats', exact:true});
         assert.equal(await fullStats.getByLabel('Period', {exact:true}).count(), 1);
         assert.deepEqual(await fullStats.getByRole('heading', {level:3}).allTextContents(),
-            ['Period totals', 'Starts and finishes', 'Daily player trend', 'Daily activity', 'Traffic sources', 'Visitor locations']);
+            ['Period totals', 'Starts and finishes', 'Daily players', 'Weekly new and returning players', 'Traffic sources', 'Visitor locations']);
         assert.equal(await fullStats.getByRole('table', {name:'Period totals', exact:true}).count(), 1);
         assert.equal(await fullStats.getByRole('heading', {name:'Today', exact:true}).count(), 0);
-        assert.equal(await page.locator('#trend-chart g[data-game]').count(), 3);
         assert.equal(await page.locator('#activity-chart g[data-game]').count(), 3);
-        assert.deepEqual(await page.locator('#trend-chart .series-label').allTextContents().then(names => names.sort()),
+        assert.deepEqual(await page.locator('#activity-chart .series-label').allTextContents().then(names => names.sort()),
             ['Anagramish', 'Shooting Blanks', 'Triple Cross']);
-        assert.match(await page.locator('#trend-caption').innerText(), /Anagramish −1 player\/day/);
+        assert.match(await page.locator('#activity-caption').innerText(), /Anagramish −1 player\/day/);
+        assert.equal(await page.locator('#activity-chart .series-players path').count(), 3);
+        assert.match(await page.locator('#activity-chart [data-day]').last().getAttribute('aria-label'), /Anagramish 9 daily · 1 weighted avg/);
+        const weeklyBars = page.locator('.weekly-bar');
+        assert.equal(await weeklyBars.count(), 3);
+        assert.equal(await page.locator('.weekly-group').count(), 1);
+        const bottom = await weeklyBars.first().locator('.returningPlayers').boundingBox();
+        const top = await weeklyBars.first().locator('.newPlayers').boundingBox();
+        assert.ok(Math.abs(top.y + top.height - bottom.y) < 1);
+        await weeklyBars.first().hover();
+        assert.match(await page.locator('#weekly-players .chart-value-tip').innerText(), /Anagramish.*Returning 12.*New 5.*Total 17/s);
+        await weeklyBars.first().focus();
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('#weekly-players .chart-value-tip').isVisible(), false);
         const comparisons = page.locator('#round-chart tbody tr');
         assert.equal(await comparisons.count(), 3);
         assert.deepEqual((await comparisons.first().locator('td').allTextContents()).slice(-2), ['22', '12']);
@@ -69,19 +82,17 @@ async function run() {
         assert.equal(await page.locator('#round-info').isVisible(), true);
         assert.equal(await page.locator('#next-day').isDisabled(), true);
         assert.match(await page.locator('#sources').innerText(), /reddit.test/);
-        for (const chart of ['trend-chart', 'activity-chart']) {
-            const hits = page.locator('#' + chart + ' [data-day]');
-            assert.deepEqual(await hits.evaluateAll(nodes => nodes.map(el => el.dataset.day)), [earlier, yesterday]);
-            await hits.last().hover();
-            const tip = page.locator('#' + chart + ' .chart-value-tip');
-            assert.match(await tip.innerText(), /Dec 1, 2026 UTC.*Anagramish.*Shooting Blanks.*Triple Cross/s);
-            await hits.first().focus();
-            await page.keyboard.press('ArrowRight');
-            assert.match(await tip.innerText(), /Dec 1, 2026 UTC/);
-            await page.keyboard.press('Escape');
-            assert.equal(await tip.isVisible(), false);
-        }
-        await page.getByRole('button', {name: 'About daily activity'}).hover();
+        const hits = page.locator('#activity-chart [data-day]');
+        assert.deepEqual(await hits.evaluateAll(nodes => nodes.map(el => el.dataset.day)), [earlier, yesterday]);
+        await hits.last().hover();
+        const tip = page.locator('#activity-chart .chart-value-tip');
+        assert.match(await tip.innerText(), /Dec 1, 2026 UTC.*Anagramish.*Shooting Blanks.*Triple Cross/s);
+        await hits.first().focus();
+        await page.keyboard.press('ArrowRight');
+        assert.match(await tip.innerText(), /Dec 1, 2026 UTC/);
+        await page.keyboard.press('Escape');
+        assert.equal(await tip.isVisible(), false);
+        await page.getByRole('button', {name: 'About daily players'}).hover();
         assert.equal(await page.locator('#daily-info').isVisible(), true);
         assert.doesNotMatch(await page.locator('#sources thead').innerText(), /Medium|Campaign/);
         const sourceRows = page.locator('#sources tbody tr');
@@ -111,7 +122,6 @@ async function run() {
         assert.equal(await page.locator('#locations th[aria-sort]').getAttribute('aria-sort'), 'ascending');
         await page.locator('#locations').getByRole('button', {name: 'Triple Cross', exact: true}).click();
         await page.getByRole('checkbox', {name: 'Triple Cross', exact: true}).uncheck();
-        assert.equal(await page.locator('#trend-chart g[data-game]').count(), 2);
         assert.equal(await page.locator('#activity-chart g[data-game]').count(), 2);
         assert.equal(await comparisons.count(), 2);
         assert.equal(await page.locator('#locations th[aria-sort]').count(), 0);
@@ -146,8 +156,8 @@ async function run() {
         await page.locator('#days').selectOption('7');
         await periodResponse;
         assert.ok(requests.includes('7'));
-        await page.locator('#activity-metric').selectOption('finishes');
-        assert.equal(await page.locator('#activity-chart svg').getAttribute('aria-label'), 'Game finishes by UTC day and game');
+        assert.equal(await fullStats.getByRole('combobox').count(), 1);
+        assert.equal(await page.locator('#activity-chart svg').getAttribute('aria-label'), 'Daily players and seven-day weighted average by game');
         await page.getByRole('checkbox', {name: 'Triple Cross', exact: true}).check();
         await page.getByText('Sources and locations', {exact: true}).click();
         assert.deepEqual(await page.locator('#day-sources tbody tr').filter({hasText: 'playlin'}).locator('td').allTextContents(),

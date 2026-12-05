@@ -14,12 +14,17 @@
     color-scheme: light dark;
     --paper: #f4f4f1; --card: #fefefc; --ink: #151515; --muted: #6b6b66;
     --faint: #9d9d97; --line: #dcdcd6; --rule: #e6e6e1; --hover: #ecece7;
+    --anagramish: var(--blue); --shootingblanks: #ce3046; --triplecross: #b18c00;
+    --anagramish-muted: color-mix(in srgb, var(--anagramish) 43%, var(--paper));
+    --shootingblanks-muted: color-mix(in srgb, var(--shootingblanks) 43%, var(--paper));
+    --triplecross-muted: color-mix(in srgb, var(--triplecross) 43%, var(--paper));
     --blue: #257de0; --orange: #f47230; --error: #a3241c;
 }
 @media (prefers-color-scheme: dark) {
     :root {
         --paper: #121212; --card: #1b1b1a; --ink: #ececea; --muted: #a3a39e;
         --faint: #6f6f6a; --line: #323230; --rule: #2b2b29; --hover: #252524;
+        --shootingblanks: #ff6676; --triplecross: #f4ce32;
         --blue: #4b97ee; --orange: #f0824a; --error: #ef8a80;
     }
 }
@@ -191,7 +196,7 @@ svg .series-label { fill: var(--ink); }
 .round-chart .plot-cell { width: 38%; padding-inline: 12px; }
 .round-chart th .key { display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 50%; }
 .round-chart .start-key { border: 1.6px solid var(--muted); }
-.round-chart .finish-key { background: var(--blue); }
+.round-chart .finish-key { background: var(--muted); }
 .report-grid { grid-template-columns: minmax(0, 1fr); }
 .report-grid > * { min-width: 0; }
 #word-pairs :is(td, th):nth-child(-n+4) { text-align: left; }
@@ -201,4 +206,17 @@ svg .series-label { fill: var(--ink); }
     .breakdown :is(td, th) { padding-inline: 3px; }
     .breakdown th:not([aria-sort]) .sort-column span { display: none; }
     .round-chart td:first-child { white-space: normal; }
+}
+
+#weekly-players { position: relative; margin-top: 8px; }
+.weekly-plot { display: flex; overflow-x: auto; padding: 12px 2px 2px; }
+.weekly-group { flex: 1 0 5rem; text-align: center; color: var(--muted); font-size: 15px; }
+.weekly-bars { height: 180px; display: flex; gap: 3px; justify-content: center; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.weekly-bars .weekly-bar { flex: 0 1 24px; display: flex; flex-direction: column-reverse; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.weekly-bars .weekly-bar:hover { background: var(--hover); }
+.weekly-segment { display: block; width: 100%; }
+.weekly-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.weekly-legend span::before {
+    content: ''; display: inline-block; width: .65em; height: .85em; margin-right: .3em;
+    background: linear-gradient(to top, var(--game-colour) 60%, var(--game-muted) 60%);
 }

@@ -78,44 +78,26 @@
           <div id="round-chart" class="round-chart"></div>
         </section>
       </div>
-      <div class="comparison-grid">
-        <section aria-labelledby="trend-title">
-          <div class="chart-heading">
-            <h3 id="trend-title">Daily player trend</h3>
-            <span class="chart-info">
-              <button type="button" aria-label="About the daily player trend" aria-describedby="trend-info">Info</button>
-              <span id="trend-info" role="tooltip">Seven-day average of daily players. The caption compares the first and last plotted dates. Anagramish counts game opens. The other games count starts or solves. Arrow keys move by day.</span>
-            </span>
-          </div>
-          <p id="trend-caption" class="subhead">7-day average · completed UTC days</p>
-          <div id="trend-chart" class="activity-chart"></div>
-        </section>
-        <section aria-labelledby="daily-title">
-          <div class="section-head">
-            <div class="chart-heading">
-              <h3 id="daily-title">Daily activity</h3>
-              <span class="chart-info">
-                <button type="button" aria-label="About daily activity" aria-describedby="daily-info">Info</button>
-                <span id="daily-info" role="tooltip">One point per completed UTC day. Visitors are distinct browsers. Visits are page loads. Arrow keys move by day.</span>
-              </span>
-            </div>
-            <label class="metric-picker"><span class="sr-only">Metric</span>
-              <select id="activity-metric">
-                <option value="visitors">Visitors</option>
-                <option value="visits">Visits</option>
-                <option value="starts">Game starts</option>
-                <option value="finishes">Game finishes</option>
-              </select>
-            </label>
-          </div>
-          <p class="subhead">Completed UTC days</p>
-          <div id="activity-chart" class="activity-chart"></div>
-          <details class="results">
-            <summary>Daily counts</summary>
-            <div id="daily-counts" class="table-scroll"></div>
-          </details>
-        </section>
-      </div>
+      <section aria-labelledby="daily-title">
+        <div class="chart-heading">
+          <h3 id="daily-title">Daily players</h3>
+          <span class="chart-info">
+            <button type="button" aria-label="About daily players" aria-describedby="daily-info">Info</button>
+            <span id="daily-info" role="tooltip">The player trend weights the last seven completed UTC days from 1 for the oldest to 7 for the newest. Anagramish counts players who open a game. The other games count players who start or solve one. Arrow keys move by day.</span>
+          </span>
+        </div>
+        <p id="activity-caption" class="subhead">Completed UTC days</p>
+        <div id="activity-chart" class="activity-chart"></div>
+        <details class="results">
+          <summary>Daily counts</summary>
+          <div id="daily-counts" class="table-scroll"></div>
+        </details>
+      </section>
+      <section aria-labelledby="weekly-title">
+        <h3 id="weekly-title">Weekly new and returning players</h3>
+        <p class="subhead">Muted tops show new players. Solid bases show players who played in an earlier week. Each browser counts once per game, Monday–Sunday UTC.</p>
+        <div id="weekly-players"></div>
+      </section>
       <div class="site-grid">
         <section aria-labelledby="sources-title">
           <h3 id="sources-title">Traffic sources</h3>

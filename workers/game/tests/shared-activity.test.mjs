@@ -13,6 +13,10 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
         write(DB, [
             'CREATE TABLE events(environment,day,kind,mode,player,source,referrer,medium,campaign,country,region,occurred_at INTEGER NOT NULL DEFAULT 0)',
             `INSERT INTO events(environment,day,kind,mode,player,source,referrer,medium,campaign,country,region) VALUES
+             ('production','2026-10-01','game_play','practice','old',NULL,NULL,NULL,NULL,NULL,NULL),
+             ('production','2026-11-23','game_play','daily','old',NULL,NULL,NULL,NULL,NULL,NULL),
+             ('production','2026-11-24','game_play','practice','fresh',NULL,NULL,NULL,NULL,NULL,NULL),
+             ('production','2026-11-29','game_play','daily','fresh',NULL,NULL,NULL,NULL,NULL,NULL),
              ('production','2026-11-20','visit',NULL,'a',NULL,NULL,NULL,NULL,NULL,NULL),
              ('production','2026-12-01','visit',NULL,'a','email','site.test','newsletter','launch','CA','British Columbia'),
              ('production','2026-12-02','visit',NULL,'a',NULL,'reddit.test',NULL,NULL,'CA','British Columbia'),
@@ -62,7 +66,9 @@ test('shared activity uses distinct browsers, UTC events, visit attribution, and
     assert.equal(report.games.triplecross.sources[0].source, 'reddit.test');
     assert.equal(report.games.shootingblanks.trend.at(-1).day, '2026-12-01');
     assert.equal(report.games.anagramish.trend.length, 7);
-    assert.equal(report.games.anagramish.trend.at(-1).average, 1 / 7);
+    assert.equal(report.games.anagramish.trend.at(-1).average, (7 + 5) / 28);
+
+    assert.deepEqual(report.games.anagramish.weeks, [{week: '2026-11-23', newPlayers: 1, returningPlayers: 1}]);
 
     const day = await activityReport(env, {today, date: '2026-12-01'});
     assert.equal(day.games.triplecross.finishes, 0);

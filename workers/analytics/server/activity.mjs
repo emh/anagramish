@@ -74,6 +74,26 @@ const providers = column => sourceProviders.map(([name, aliases]) =>
     `WHEN ${matchesProvider(column, name, aliases)} THEN '${name}'`
 ).join(' ');
 
+// Show completed Monday–Sunday weeks whose Sunday falls in the selected period.
+function weekStart(day) {
+    return addDays(day, -((new Date(day).getUTCDay() + 6) % 7));
+}
+
+function weeklyQuery(db, spec, environment, start, end) {
+    const bounds = spec === anagramish ? ['', end, environment] : ['', dayStart(end)];
+    const cutoff = '?' + (bounds.length + 1);
+    return db.prepare(`
+        WITH rounds AS (${spec.rounds}), player_weeks AS (
+            SELECT player, CASE WHEN day < ${cutoff} THEN ''
+                ELSE date(day, '-6 days', 'weekday 1') END AS week
+            FROM rounds WHERE player IS NOT NULL GROUP BY player, week
+        ), classified AS (
+            SELECT week, MIN(week) OVER (PARTITION BY player) AS first_week FROM player_weeks
+        )
+        SELECT week, SUM(week = first_week) AS newPlayers, SUM(week > first_week) AS returningPlayers
+        FROM classified WHERE week >= ${cutoff} GROUP BY week ORDER BY week`).bind(...bounds, start);
+}
+
 async function gameActivity(db, spec, {from, through, today, period, environment}) {
     if (!db) return null;
     const hasLocations = !spec.locations || Boolean(await db.prepare(
@@ -145,7 +165,10 @@ async function gameActivity(db, spec, {from, through, today, period, environment
             (SELECT json_group_array(json_object('country',country_name,'region',region_name,
                 'visits',visits,'visitors',visitors)) FROM locations) AS locations`).bind(...bounds, from);
     const first = spec === anagramish ? db.prepare(spec.first).bind(environment) : db.prepare(spec.first);
-    const [report, coverage] = await db.batch([query, first]);
+    const statements = [query, first];
+    const startWeek = weekStart(from), endWeek = weekStart(today);
+    if (period) statements.push(weeklyQuery(db, spec, environment, startWeek, endWeek));
+    const [report, coverage, weekly] = await db.batch(statements);
     const {daily, sources, locations, ...totals} = report.results[0];
     const trackedFrom = coverage.results[0]?.day;
     const byDay = new Map(JSON.parse(daily).map(row => [row.day, row]));
@@ -156,12 +179,21 @@ async function gameActivity(db, spec, {from, through, today, period, environment
         if (day >= today) continue;
         const windowFrom = addDays(day, -6);
         const average = trackedFrom && windowFrom >= trackedFrom
-            ? Array.from({length: 7}, (_, i) => byDay.get(addDays(day, -i))?.players ?? 0)
-                .reduce((total, count) => total + count, 0) / 7
+            ? Array.from({length: 7}, (_, i) => (7 - i) * (byDay.get(addDays(day, -i))?.players ?? 0))
+                .reduce((total, count) => total + count, 0) / 28
             : null;
         trend.push({day, average});
     }
-    return {...totals, days, trend, sources: JSON.parse(sources), locations: JSON.parse(locations)};
+    const weeks = [];
+    if (weekly) {
+        const counts = new Map(weekly.results.map(row => [row.week, row]));
+        for (let week = startWeek; week < endWeek; week = addDays(week, 7)) {
+            if (counts.has(week)) weeks.push(counts.get(week));
+            else if (trackedFrom && trackedFrom <= addDays(week, 6))
+                weeks.push({week, newPlayers: 0, returningPlayers: 0});
+        }
+    }
+    return {...totals, days, trend, weeks, sources: JSON.parse(sources), locations: JSON.parse(locations)};
 }
 
 export async function activityReport(env, {today, date, days}) {

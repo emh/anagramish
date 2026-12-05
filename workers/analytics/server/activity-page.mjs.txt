@@ -1,14 +1,13 @@
 const games = {
-    anagramish: {name: 'Anagramish', color: 'var(--blue)', dash: ''},
-    shootingblanks: {name: 'Shooting Blanks', color: 'var(--muted)', dash: '6 3'},
-    triplecross: {name: 'Triple Cross', color: 'var(--orange)', dash: '2 3'}
+    anagramish: {name: 'Anagramish', color: 'var(--anagramish)', muted: 'var(--anagramish-muted)', dash: ''},
+    shootingblanks: {name: 'Shooting Blanks', color: 'var(--shootingblanks)', muted: 'var(--shootingblanks-muted)', dash: '6 3'},
+    triplecross: {name: 'Triple Cross', color: 'var(--triplecross)', muted: 'var(--triplecross-muted)', dash: '2 3'}
 };
 const metrics = {visitors: 'Visitors', visits: 'Visits', starts: 'Game starts', finishes: 'Game finishes'};
 const metricKeys = Object.keys(metrics);
 const byId = id => document.getElementById(id);
 const picker = byId('summary-day');
 const period = byId('days');
-const metric = byId('activity-metric');
 const checkboxes = [...document.querySelectorAll('.app-filter input')];
 const number = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
 const date = new Intl.DateTimeFormat(undefined, {timeZone: 'UTC', dateStyle: 'medium'});
@@ -135,59 +134,66 @@ function svgNode(tag, attributes, text) {
     return node;
 }
 
-function chart(id, label, data, field) {
-    const root = byId(id);
+function drawPlayerChart(data) {
+    const root = byId('activity-chart');
     root.replaceChildren();
     const series = selectedGames().map(game => {
         const report = data.games[game];
-        const points = field === 'average' ? report?.trend : report?.days;
-        return [game, points?.filter(row => row.day < data.today) ?? []];
+        const days = report?.days.filter(row => row.day < data.today) ?? [];
+        const averages = new Map(report?.trend.map(row => [row.day, row.average]));
+        return [game, days.map(row => ({...row, average: averages.get(row.day)}))];
     });
-    const validSeries = series.filter(([, rows]) => rows.some(row => row[field] != null));
+    const validSeries = series.filter(([, rows]) => rows.some(row => row.average != null || row.players != null));
     if (!validSeries.length) {
         const message = document.createElement('p');
         message.className = 'empty';
-        message.textContent = !series.length ? 'Select a game above.' : field === 'average'
-            ? 'A trend appears after seven completed days of tracking.' : 'No daily data to chart.';
+        message.textContent = !series.length ? 'Select a game above.' : 'No daily data to chart.';
         root.append(message);
         return;
     }
     const width = root.clientWidth, height = 210;
     const left = 36, right = width - 105, top = 16, bottom = 175;
     const rows = validSeries[0][1];
-    const peak = Math.max(1, ...validSeries.flatMap(([, points]) => points.map(row => row[field] ?? 0)));
+    const peak = Math.max(1, ...validSeries.flatMap(([, points]) => points.map(row => Math.max(row.average ?? 0, row.players ?? 0))));
     const rough = Math.max(1, peak / 3);
     const magnitude = 10 ** Math.floor(Math.log10(rough));
     const step = [1, 2, 5, 10].find(n => n * magnitude >= rough) * magnitude;
     const ceiling = Math.ceil(peak / step) * step;
     const x = i => rows.length === 1 ? (left + right) / 2 : left + i * (right - left) / (rows.length - 1);
     const y = value => bottom - value / ceiling * (bottom - top);
-    const svg = svgNode('svg', {width, height, viewBox: '0 0 ' + width + ' ' + height, role: 'group', 'aria-label': label});
+    const svg = svgNode('svg', {width, height, viewBox: '0 0 ' + width + ' ' + height, role: 'group', 'aria-label': 'Daily players and seven-day weighted average by game'});
     for (let i = 0; i * step <= ceiling; i++) {
         const amount = i * step, at = y(amount);
         svg.append(svgNode('line', {x1: left - 4, x2: left, y1: at, y2: at, stroke: 'var(--line)'}),
             svgNode('text', {x: left - 8, y: at + 4, 'text-anchor': 'end'}, count(amount)));
     }
-    const ends = [];
-    for (const [game, points] of validSeries) {
-        const {color, dash, name} = games[game];
-        const group = svgNode('g', {'data-game': game, 'aria-label': name});
+    function drawLine(game, points, key, faded) {
+        const {dash, name} = games[game];
+        const color = faded ? games[game].muted : games[game].color;
+        const group = svgNode('g', {class: 'series-' + key, 'aria-label': name});
+        if (!faded) group.setAttribute('data-game', game);
         let path = '', end;
         points.forEach((row, i) => {
-            const value = row[field];
+            const value = row[key];
             if (value == null) return;
             const px = x(i), py = y(value);
-            const first = points[i - 1]?.[field] == null;
+            const first = points[i - 1]?.[key] == null;
             path += (first ? 'M' : 'L') + px + ',' + py + ' ';
-            if (first && points[i + 1]?.[field] == null)
+            if (first && points[i + 1]?.[key] == null)
                 group.append(svgNode('circle', {cx: px, cy: py, r: 2.5, fill: color}));
             end = {x: px, y: py, name, color};
         });
-        group.append(svgNode('path', {d: path, stroke: color, 'stroke-dasharray': dash, 'stroke-width': 1.8,
+        group.append(svgNode('path', {d: path, stroke: color, 'stroke-dasharray': dash, 'stroke-width': faded ? 1.2 : 2.3,
             'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none'}));
-        ends.push(end);
         svg.append(group);
+        return end;
     }
+    const ends = [];
+    const dailyEnds = new Map();
+    for (const [game, points] of validSeries)
+        dailyEnds.set(game, drawLine(game, points, 'players', true));
+    for (const [game, points] of validSeries)
+        ends.push(drawLine(game, points, 'average', false) ?? dailyEnds.get(game));
     // Keep names attached to their lines even when all three games end at the same value.
     ends.sort((a, b) => a.y - b.y);
     let previous = top - 16;
@@ -234,7 +240,8 @@ function chart(id, label, data, field) {
     }
     rows.forEach(({day}, index) => {
         const details = [displayDate(day) + ' UTC', ...validSeries.map(([game, points]) =>
-            games[game].name + ' ' + count(points[index]?.[field]))];
+            games[game].name + ' ' + count(points[index]?.players) + ' daily · ' +
+            count(points[index]?.average) + ' weighted avg.')];
         const start = index === 0 ? left : (x(index - 1) + x(index)) / 2;
         const end = index === rows.length - 1 ? right : (x(index) + x(index + 1)) / 2;
         const hit = svgNode('rect', {x: start, y: top, width: end - start, height: bottom - top, class: 'chart-hit',
@@ -270,18 +277,18 @@ function roundComparison(report) {
         const days = report.games[game]?.days.filter(row =>
             row.day < report.today && row.starts != null && row.finishes != null);
         if (!days?.length) continue;
-        rows.push({name: games[game].name,
+        rows.push({...games[game],
             starts: days.reduce((sum, row) => sum + row.starts, 0),
             finishes: days.reduce((sum, row) => sum + row.finishes, 0)});
     }
     const max = Math.max(1, ...rows.flatMap(row => [row.starts, row.finishes]));
-    const values = rows.map(({name, starts, finishes}) => {
+    const values = rows.map(({name, color, muted, starts, finishes}) => {
         const plot = svgNode('svg', {'aria-hidden': 'true'});
         const start = 100 * starts / max + '%', finish = 100 * finishes / max + '%';
         plot.append(svgNode('title', {}, name + ' · ' + count(starts) + ' starts · ' + count(finishes) + ' finishes'),
-            svgNode('line', {x1: start, x2: finish, y1: 9, y2: 9, stroke: 'var(--faint)'}),
-            svgNode('circle', {cx: start, cy: 9, r: 4.5, fill: 'var(--paper)', stroke: 'var(--muted)', 'stroke-width': 1.5}),
-            svgNode('circle', {cx: finish, cy: 9, r: 3, fill: 'var(--blue)'}));
+            svgNode('line', {x1: start, x2: finish, y1: 9, y2: 9, stroke: muted}),
+            svgNode('circle', {cx: start, cy: 9, r: 4.5, fill: 'var(--paper)', stroke: color, 'stroke-width': 1.5}),
+            svgNode('circle', {cx: finish, cy: 9, r: 3, fill: color}));
         return [name, plot, starts, finishes];
     });
     table('round-chart', ['Game', '', 'Starts', 'Finishes'], values,
@@ -298,8 +305,8 @@ function roundComparison(report) {
 }
 function renderCharts() {
     if (!periodReport) return;
-    chart('trend-chart', 'Seven-day rolling average of daily players by game', periodReport, 'average');
-    chart('activity-chart', metrics[metric.value] + ' by UTC day and game', periodReport, metric.value);
+    byId('activity-caption').textContent = trendCaption(periodReport);
+    drawPlayerChart(periodReport);
 }
 
 function trendCaption(report) {
@@ -312,26 +319,103 @@ function trendCaption(report) {
         const change = last.average - first.average;
         if (!largest || Math.abs(change) > Math.abs(largest.change)) largest = {game, change, day: first.day};
     }
-    if (!largest || Math.abs(largest.change) < 0.05) return '7-day average · completed UTC days';
+    if (!largest || Math.abs(largest.change) < 0.05) return 'Faint: daily players · Bold: 7-day weighted average · completed UTC days';
     const sign = largest.change > 0 ? '+' : '−';
     const since = new Date(largest.day).toLocaleDateString(undefined, {timeZone: 'UTC', month: 'short', day: 'numeric'});
     const amount = count(Math.abs(largest.change));
     const unit = amount === count(1) ? ' player/day' : ' players/day';
-    return '7-day average · ' + games[largest.game].name + ' ' + sign + amount + unit + ' since ' + since;
+    return 'Faint: daily players · Bold: 7-day weighted average · ' + games[largest.game].name + ' ' + sign + amount + unit + ' since ' + since;
+}
+
+function renderWeeklyPlayers(report, selected) {
+    const root = byId('weekly-players');
+    root.replaceChildren();
+    if (!selected.length) {
+        root.textContent = 'Select a game above.';
+        return;
+    }
+    const peak = Math.max(1, ...selected.flatMap(game =>
+        (report.games[game]?.weeks ?? []).map(row => row.newPlayers + row.returningPlayers)));
+    const history = selected.map(game => new Map((report.games[game]?.weeks ?? []).map(row => [row.week, row])));
+    const weeks = [...new Set(history.flatMap(rows => [...rows.keys()]))].sort();
+    if (!weeks.length) {
+        root.textContent = selected.some(game => report.games[game]) ? 'No completed weeks of tracking.' : 'Data unavailable.';
+        return;
+    }
+    const order = document.createElement('p');
+    order.className = 'subhead';
+    order.classList.add('weekly-legend');
+    for (const game of selected) {
+        const item = document.createElement('span');
+        item.style.setProperty('--game-colour', games[game].color);
+        item.style.setProperty('--game-muted', games[game].muted);
+        item.textContent = games[game].name;
+        order.append(item);
+    }
+    const plot = document.createElement('div');
+    plot.className = 'weekly-plot';
+    const tip = document.createElement('div');
+    tip.className = 'chart-value-tip';
+    tip.hidden = true;
+    tip.setAttribute('aria-hidden', 'true');
+    const hide = () => { tip.hidden = true; };
+    plot.onscroll = hide;
+    const weekDate = new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric', timeZone: 'UTC'});
+    for (const week of weeks) {
+        const group = document.createElement('div');
+        group.className = 'weekly-group';
+        const bars = document.createElement('div');
+        bars.className = 'weekly-bars';
+        selected.forEach((game, index) => {
+            const counts = history[index].get(week);
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'weekly-bar';
+            const lines = [games[game].name + ' · Week of ' + displayDate(week)];
+            if (counts) {
+                for (const [key, label] of [['returningPlayers', 'Returning'], ['newPlayers', 'New']]) {
+                    const segment = document.createElement('span');
+                    segment.className = 'weekly-segment ' + key;
+                    segment.style.backgroundColor = key === 'returningPlayers' ? games[game].color : games[game].muted;
+                    segment.style.height = (100 * counts[key] / peak) + '%';
+                    button.append(segment);
+                    lines.push(label + ' ' + count(counts[key]));
+                }
+                lines.push('Total ' + count(counts.returningPlayers + counts.newPlayers));
+            } else lines.push('Data unavailable');
+            button.setAttribute('aria-label', lines.join('. '));
+            const show = () => {
+                tip.textContent = lines.join('\n');
+                tip.hidden = false;
+                const box = button.getBoundingClientRect(), bounds = root.getBoundingClientRect();
+                const left = box.left - bounds.left + box.width / 2 - tip.offsetWidth / 2;
+                tip.style.left = Math.max(0, Math.min(left, root.clientWidth - tip.offsetWidth)) + 'px';
+            };
+            button.onpointerenter = button.onfocus = button.onclick = show;
+            button.onpointerleave = button.onblur = hide;
+            button.onkeydown = event => { if (event.key === 'Escape') hide(); };
+            bars.append(button);
+        });
+        const dateLabel = document.createElement('span');
+        dateLabel.textContent = weekDate.format(Date.parse(week));
+        group.append(bars, dateLabel);
+        plot.append(group);
+    }
+    root.append(order, plot, tip);
 }
 
 function renderPeriod() {
     const selected = selectedGames();
     totals('period-totals', periodReport);
     roundComparison(periodReport);
-    byId('trend-caption').textContent = trendCaption(periodReport);
+    renderWeeklyPlayers(periodReport, selected);
     renderCharts();
     const active = selected.flatMap(game => periodReport?.games[game]?.days.filter(row => row.day >= periodReport.from && row.visitors != null)
         .map(row => ({...row, game})) ?? []);
     active.sort((a, b) => b.day.localeCompare(a.day));
-    table('daily-counts', ['Date (UTC)', 'Game', ...Object.values(metrics), '7-day avg. players'], active.map(row => [
+    table('daily-counts', ['Date (UTC)', 'Game', ...Object.values(metrics), 'Daily players', '7-day weighted avg. players'], active.map(row => [
         row.day, games[row.game].name, ...metricKeys.map(field => count(row[field])),
-        count(periodReport.games[row.game].trend.find(point => point.day === row.day)?.average)
+        count(row.players), count(periodReport.games[row.game].trend.find(point => point.day === row.day)?.average)
     ]));
     breakdowns(periodReport);
 }
@@ -427,7 +511,6 @@ byId('next-day').onclick = () => chooseDay(shiftDay(picker.value, 1));
 byId('today').onclick = () => chooseDay(today);
 byId('refresh').onclick = () => { loadDay(); loadPeriod(); };
 period.addEventListener('change', loadPeriod);
-metric.addEventListener('change', renderCharts);
 const chartResize = new ResizeObserver(entries => {
     const width = entries[0].contentRect.width;
     if (width === lastChartWidth) return;
@@ -435,7 +518,7 @@ const chartResize = new ResizeObserver(entries => {
     renderCharts();
 });
 let lastChartWidth;
-chartResize.observe(byId('trend-chart'));
+chartResize.observe(byId('activity-chart'));
 for (const input of checkboxes) input.addEventListener('change', () => {
     renderDay();
     if (periodReport) renderPeriod();
