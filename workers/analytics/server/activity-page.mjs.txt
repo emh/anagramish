@@ -134,6 +134,19 @@ function svgNode(tag, attributes, text) {
     return node;
 }
 
+function gameLegend(selected) {
+    const legend = document.createElement('p');
+    legend.className = 'subhead game-legend';
+    for (const game of selected) {
+        const item = document.createElement('span');
+        item.style.setProperty('--game-colour', games[game].color);
+        item.style.setProperty('--game-muted', games[game].muted);
+        item.textContent = games[game].name;
+        legend.append(item);
+    }
+    return legend;
+}
+
 function drawPlayerChart(data) {
     const root = byId('activity-chart');
     root.replaceChildren();
@@ -152,7 +165,7 @@ function drawPlayerChart(data) {
         return;
     }
     const width = root.clientWidth, height = 210;
-    const left = 36, right = width - 105, top = 16, bottom = 175;
+    const left = 36, right = width - 8, top = 16, bottom = 175;
     const rows = validSeries[0][1];
     const peak = Math.max(1, ...validSeries.flatMap(([, points]) => points.map(row => Math.max(row.average ?? 0, row.players ?? 0))));
     const rough = Math.max(1, peak / 3);
@@ -172,7 +185,7 @@ function drawPlayerChart(data) {
         const color = faded ? games[game].muted : games[game].color;
         const group = svgNode('g', {class: 'series-' + key, 'aria-label': name});
         if (!faded) group.setAttribute('data-game', game);
-        let path = '', end;
+        let path = '';
         points.forEach((row, i) => {
             const value = row[key];
             if (value == null) return;
@@ -181,36 +194,13 @@ function drawPlayerChart(data) {
             path += (first ? 'M' : 'L') + px + ',' + py + ' ';
             if (first && points[i + 1]?.[key] == null)
                 group.append(svgNode('circle', {cx: px, cy: py, r: 2.5, fill: color}));
-            end = {x: px, y: py, name, color};
         });
         group.append(svgNode('path', {d: path, stroke: color, 'stroke-dasharray': dash, 'stroke-width': faded ? 1.2 : 2.3,
             'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none'}));
         svg.append(group);
-        return end;
     }
-    const ends = [];
-    const dailyEnds = new Map();
-    for (const [game, points] of validSeries)
-        dailyEnds.set(game, drawLine(game, points, 'players', true));
-    for (const [game, points] of validSeries)
-        ends.push(drawLine(game, points, 'average', false) ?? dailyEnds.get(game));
-    // Keep names attached to their lines even when all three games end at the same value.
-    ends.sort((a, b) => a.y - b.y);
-    let previous = top - 16;
-    for (const end of ends) {
-        end.labelY = Math.max(end.y, previous + 16);
-        previous = end.labelY;
-    }
-    let next = bottom + 16;
-    for (const end of ends.reverse()) {
-        const labelY = Math.min(end.labelY, next - 16);
-        next = labelY;
-        svg.append(svgNode('circle', {cx: end.x, cy: end.y, r: 2.6, fill: end.color}));
-        if (Math.abs(labelY - end.y) > 2) svg.append(svgNode('line', {
-            x1: end.x + 3, y1: end.y, x2: right + 9, y2: labelY, stroke: end.color
-        }));
-        svg.append(svgNode('text', {x: right + 12, y: labelY + 4, class: 'series-label'}, end.name));
-    }
+    for (const [game, points] of validSeries) drawLine(game, points, 'players', true);
+    for (const [game, points] of validSeries) drawLine(game, points, 'average', false);
     if (rows.length === 1) {
         svg.append(svgNode('text', {x: x(0), y: 200, 'text-anchor': 'middle'}, displayDate(rows[0].day)));
     } else {
@@ -268,7 +258,7 @@ function drawPlayerChart(data) {
         svg.append(hit);
     });
     svg.onpointerleave = hideTip;
-    root.append(svg, tip);
+    root.append(gameLegend(validSeries.map(([game]) => game)), svg, tip);
 }
 
 function roundComparison(report) {
@@ -342,16 +332,6 @@ function renderWeeklyPlayers(report, selected) {
         root.textContent = selected.some(game => report.games[game]) ? 'No completed weeks of tracking.' : 'Data unavailable.';
         return;
     }
-    const order = document.createElement('p');
-    order.className = 'subhead';
-    order.classList.add('weekly-legend');
-    for (const game of selected) {
-        const item = document.createElement('span');
-        item.style.setProperty('--game-colour', games[game].color);
-        item.style.setProperty('--game-muted', games[game].muted);
-        item.textContent = games[game].name;
-        order.append(item);
-    }
     const plot = document.createElement('div');
     plot.className = 'weekly-plot';
     const tip = document.createElement('div');
@@ -401,7 +381,7 @@ function renderWeeklyPlayers(report, selected) {
         group.append(bars, dateLabel);
         plot.append(group);
     }
-    root.append(order, plot, tip);
+    root.append(gameLegend(selected), plot, tip);
 }
 
 function renderPeriod() {

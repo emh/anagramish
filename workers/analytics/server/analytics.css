@@ -153,7 +153,6 @@ details > h3, #anagramish-diagnostics h2:not(:first-child) { margin-top: 18px; }
 .activity-chart, #chart, #trend-chart, .chart-info { position: relative; min-width: 0; }
 .activity-chart svg, #chart svg, #trend-chart svg { width: 100%; display: block; height: auto; }
 svg text { font: 14px "EB Garamond", Georgia, serif; fill: var(--muted); }
-svg .series-label { fill: var(--ink); }
 .chart-info button { font-size: 14px; color: var(--muted); font-style: italic; text-decoration: underline dotted; text-underline-offset: 3px; }
 .chart-info [role="tooltip"], .chart-value-tip, .chart-tooltip {
     position: absolute; z-index: 2; top: 0; padding: 6px 10px; width: max-content;
@@ -215,8 +214,8 @@ svg .series-label { fill: var(--ink); }
 .weekly-bars .weekly-bar { flex: 0 1 24px; display: flex; flex-direction: column-reverse; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .weekly-bars .weekly-bar:hover { background: var(--hover); }
 .weekly-segment { display: block; width: 100%; }
-.weekly-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-.weekly-legend span::before {
+.game-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.game-legend span::before {
     content: ''; display: inline-block; width: .65em; height: .85em; margin-right: .3em;
     background: linear-gradient(to top, var(--game-colour) 60%, var(--game-muted) 60%);
 }

@@ -59,7 +59,7 @@ async function run() {
         assert.equal(await fullStats.getByRole('table', {name:'Period totals', exact:true}).count(), 1);
         assert.equal(await fullStats.getByRole('heading', {name:'Today', exact:true}).count(), 0);
         assert.equal(await page.locator('#activity-chart g[data-game]').count(), 3);
-        assert.deepEqual(await page.locator('#activity-chart .series-label').allTextContents().then(names => names.sort()),
+        assert.deepEqual(await page.locator('#activity-chart .game-legend span').allTextContents().then(names => names.sort()),
             ['Anagramish', 'Shooting Blanks', 'Triple Cross']);
         assert.match(await page.locator('#activity-caption').innerText(), /Anagramish −1 player\/day/);
         assert.equal(await page.locator('#activity-chart .series-players path').count(), 3);
